@@ -90,16 +90,21 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
   }
 }
 
+/** A pooled connection keeps its `USE`, so a session that picks a database must not go back unreset. */
+type Session = { use: string | undefined; discard: boolean }
+
 async function run(
   pool: Pool,
   sql: string,
   params: unknown[] | undefined,
   limit: number,
+  session?: Session,
 ): Promise<QueryResult> {
   const started = performance.now()
   const conn = await pool.getConnection()
   let overflowed = false
   try {
+    if (session?.use) await conn.query('USE ??', [session.use])
     const out = await new Promise<Omit<QueryResult, 'elapsedMs'>>((resolve, reject) => {
       const rows: Cell[][] = []
       let fields: FieldPacket[] | undefined
@@ -138,7 +143,10 @@ async function run(
     })
     return { ...out, elapsedMs: Math.round(performance.now() - started) }
   } finally {
-    if (!overflowed) conn.release()
+    if (!overflowed) {
+      if (session?.discard) conn.destroy()
+      else conn.release()
+    }
   }
 }
 
@@ -225,8 +233,9 @@ export const mysqlDriver: Driver = {
     return { defaultDatabase: conn.database || null, schema: groupColumns(rows) }
   },
 
-  query(conn, sql, { limit }) {
-    return run(getPool(conn), sql, undefined, limit)
+  query(conn, sql, { database, limit }) {
+    const use = database ?? (conn.database || undefined)
+    return run(getPool(conn), sql, undefined, limit, { use, discard: !conn.database })
   },
 
   async selectRows(conn, ref, opts) {

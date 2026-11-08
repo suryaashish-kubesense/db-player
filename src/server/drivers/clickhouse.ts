@@ -11,9 +11,10 @@ import type {
 import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns } from './shared'
 import type { Driver, TableRef } from './types'
 
-const clients = new Map<string, { key: string; client: ClickHouseClient }>()
+/** One client per database, because the HTTP interface picks the database per client. */
+const clients = new Map<string, { key: string; byDatabase: Map<string, ClickHouseClient> }>()
 
-function getClient(conn: Connection): ClickHouseClient {
+function getClient(conn: Connection, database: string | null = conn.database): ClickHouseClient {
   const key = fingerprint([
     conn.host,
     conn.port,
@@ -22,18 +23,30 @@ function getClient(conn: Connection): ClickHouseClient {
     conn.database,
     conn.secure,
   ])
-  const cached = clients.get(conn.id)
-  if (cached?.key === key) return cached.client
-  void cached?.client.close().catch(() => {})
+  let entry = clients.get(conn.id)
+  if (entry?.key !== key) {
+    void closeAll(entry)
+    entry = { key, byDatabase: new Map() }
+    clients.set(conn.id, entry)
+  }
+  const slot = database || ''
+  const cached = entry.byDatabase.get(slot)
+  if (cached) return cached
   const client = createClient({
     url: `${conn.secure ? 'https' : 'http'}://${conn.host}:${conn.port}`,
     username: conn.user,
     password: conn.password,
-    database: conn.database || undefined,
+    database: database || undefined,
     request_timeout: 30_000,
   })
-  clients.set(conn.id, { key, client })
+  entry.byDatabase.set(slot, client)
   return client
+}
+
+async function closeAll(entry: { byDatabase: Map<string, ClickHouseClient> } | undefined) {
+  await Promise.all(
+    [...(entry?.byDatabase.values() ?? [])].map((client) => client.close().catch(() => {})),
+  )
 }
 
 const quote = (name: string) => `\`${name.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``
@@ -181,8 +194,8 @@ export const clickhouseDriver: Driver = {
     return { defaultDatabase, schema: groupColumns(rows) }
   },
 
-  async query(conn, sql, { limit }): Promise<QueryResult> {
-    const client = getClient(conn)
+  async query(conn, sql, { database, limit }): Promise<QueryResult> {
+    const client = getClient(conn, database ?? conn.database)
     const text = sql.trim().replace(/;+\s*$/, '')
     const started = performance.now()
     if (!RETURNS_ROWS.test(text)) {
@@ -274,6 +287,6 @@ export const clickhouseDriver: Driver = {
   async dispose(id) {
     const cached = clients.get(id)
     clients.delete(id)
-    await cached?.client.close().catch(() => {})
+    await closeAll(cached)
   },
 }

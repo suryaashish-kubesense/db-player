@@ -164,11 +164,20 @@ export const deleteRows = createServerFn({ method: 'POST' })
   })
 
 export const runQuery = createServerFn({ method: 'POST' })
-  .validator(z.object({ connectionId: z.string(), sql: z.string().min(1) }))
+  .validator(
+    z.object({
+      connectionId: z.string(),
+      database: z.string().min(1).nullable(),
+      sql: z.string().min(1),
+    }),
+  )
   .handler(async ({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     try {
-      return { ok: true as const, result: await driver.query(conn, data.sql, { limit: 1000 }) }
+      return {
+        ok: true as const,
+        result: await driver.query(conn, data.sql, { database: data.database, limit: 1000 }),
+      }
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
     }

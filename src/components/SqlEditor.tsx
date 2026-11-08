@@ -124,7 +124,7 @@ export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
 
   const execute = () => {
     const text = editor.current?.runnableText().trim() ?? ''
-    if (text && !run.isPending) run.mutate({ data: { connectionId, sql: text } })
+    if (text && !run.isPending) run.mutate({ data: { connectionId, database: null, sql: text } })
   }
 
   useHotkey('Mod+Enter', execute, { ignoreDefaultPrevented: true })
