@@ -86,11 +86,15 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage()
 const hydration = []
 const pageErrors = []
+const consoleErrors = []
 const calls = []
 page.on('console', (m) => {
   if (m.type() === 'error' && /hydrat|did not match/i.test(m.text())) hydration.push(m.text())
 })
 page.on('pageerror', (e) => pageErrors.push(e.message))
+page.on('console', (m) => {
+  if (m.type() === 'error') consoleErrors.push(m.text())
+})
 page.on('request', (r) => {
   const at = r.url().indexOf('/_serverFn/')
   if (at < 0) return
@@ -380,12 +384,12 @@ try {
   await tabNamed('SQL 1', 'tabs-ch-a').click()
   await page
     .getByRole('textbox', { name: 'SQL' })
-    .filter({ hasText: 'numbers(1000)' })
+    .filter({ hasText: 'FROM events' })
     .waitFor({ timeout: 3000 })
     .catch(() => {})
   check(
     'another draft restored after reload',
-    (await page.getByRole('textbox', { name: 'SQL' }).innerText()).includes('numbers(1000)'),
+    (await page.getByRole('textbox', { name: 'SQL' }).innerText()).includes('FROM events'),
   )
   check('no hydration errors', hydration.length === 0, hydration[0]?.slice(0, 120) ?? '')
   const drafts = dbTabs().filter((t) => t.sql.includes('drafted'))
@@ -563,6 +567,22 @@ try {
   )
   await page.reload({ waitUntil: 'networkidle' })
   check('no hydration errors after the full run', hydration.length === 0)
+
+  // ---------- closing a tab right after typing ----------
+  await openSql('tabs-mysql-a')
+  const typedId = urlTab()
+  const errorsBefore = consoleErrors.length + pageErrors.length
+  await page.getByRole('textbox', { name: 'SQL' }).fill('SELECT 42 AS typed_then_closed')
+  const tabsBeforeClose = await tabEls.count()
+  await page.keyboard.press('Alt+KeyW')
+  await settle(1500)
+  check(
+    'closing a tab right after typing leaves it closed with no errors',
+    (await tabEls.count()) === tabsBeforeClose - 1 &&
+      dbTabs().every((t) => t.id !== typedId) &&
+      consoleErrors.length + pageErrors.length === errorsBefore,
+    consoleErrors.slice(errorsBefore).join(' | '),
+  )
 
   // ---------- close everything ----------
   await tabEls.nth(0).click({ button: 'right' })

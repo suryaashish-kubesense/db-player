@@ -131,6 +131,7 @@ function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: Connection
   if (current === NO_DATABASE) databaseOptions.unshift({ value: NO_DATABASE, label: 'No database' })
   const saveDraft = useDebouncer((sql: string) => void actions.saveDraft(tab.id, sql), {
     wait: DRAFT_SAVE_MS,
+    onUnmount: (debouncer) => debouncer.flush(),
   })
 
   useEffect(() => {
