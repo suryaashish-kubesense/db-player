@@ -8,7 +8,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { sqlLanguage } from '~/lib/sqlDialects'
 import { sqlEditorTheme } from '~/lib/sqlEditorTheme'
-import type { DbKind, SqlSchemaResult } from '~/lib/types'
+import type { SqlKind, SqlSchemaResult } from '~/lib/types'
 
 export type SqlCodeEditorHandle = {
   /** The selection when there is one, else the whole buffer. */
@@ -19,7 +19,7 @@ export type EditorStatus = { empty: boolean; hasSelection: boolean }
 
 type Props = {
   ref?: Ref<SqlCodeEditorHandle>
-  kind: DbKind
+  kind: SqlKind
   schema: SqlSchemaResult | undefined
   /** Only read when the editor first mounts. */
   initialDoc: string

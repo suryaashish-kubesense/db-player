@@ -5,9 +5,18 @@ import {
   folderInputSchema,
   newTabTargetSchema,
   tabIdSchema,
+  REDIS_MAX_DB_INDEX,
   type Connection,
 } from '~/lib/types'
-import { drivers } from './drivers'
+import { REDIS_PAGE_SIZE, type RedisCommandResult } from '~/lib/redis'
+import { defaultDb } from './drivers/redis'
+import {
+  disposeConnection,
+  redisDriverFor,
+  sqlDriverFor,
+  testConnection as testDriver,
+} from './drivers'
+import { parseRedisCommand } from './redisCommand'
 import * as store from './store'
 
 const id = z.object({ id: z.string().min(1) })
@@ -19,13 +28,14 @@ const tableRef = z.object({
 const rowValues = z.record(z.string(), z.unknown())
 
 function driverFor(connectionId: string) {
-  const conn = store.getConnection(connectionId)
-  return { conn, driver: drivers[conn.kind] }
+  return sqlDriverFor(store.getConnection(connectionId))
 }
 
-async function disposeEverywhere(connectionId: string) {
-  await Promise.all(Object.values(drivers).map((d) => d.dispose(connectionId)))
+function redisFor(connectionId: string) {
+  return redisDriverFor(store.getConnection(connectionId))
 }
+
+const redisDb = z.number().int().min(0).max(REDIS_MAX_DB_INDEX)
 
 export const getFolders = createServerFn({ method: 'GET' }).handler(() => store.listFolders())
 
@@ -53,7 +63,7 @@ export const updateConnection = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string(), input: connectionInputSchema }))
   .handler(async ({ data }) => {
     const summary = store.toSummary(store.updateConnection(data.id, data.input))
-    await disposeEverywhere(data.id)
+    await disposeConnection(data.id)
     return summary
   })
 
@@ -65,7 +75,7 @@ export const deleteConnection = createServerFn({ method: 'POST' })
   .validator(id)
   .handler(async ({ data }) => {
     const workspace = store.deleteConnection(data.id)
-    await disposeEverywhere(data.id)
+    await disposeConnection(data.id)
     return workspace
   })
 
@@ -79,9 +89,9 @@ export const testConnection = createServerFn({ method: 'POST' })
       password: data.input.password === '' && stored ? stored.password : data.input.password,
     }
     try {
-      return await drivers[conn.kind].test(conn)
+      return await testDriver(conn)
     } finally {
-      await drivers[conn.kind].dispose(conn.id)
+      await disposeConnection(conn.id)
     }
   })
 
@@ -187,6 +197,71 @@ export const runQuery = createServerFn({ method: 'POST' })
       }
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+export const getRedisDatabases = createServerFn({ method: 'GET' })
+  .validator(z.object({ connectionId: z.string() }))
+  .handler(({ data }) => {
+    const { conn, driver } = redisFor(data.connectionId)
+    return driver.listDatabases(conn)
+  })
+
+export const getRedisKeys = createServerFn({ method: 'GET' })
+  .validator(
+    z.object({
+      connectionId: z.string(),
+      database: redisDb,
+      pattern: z.string(),
+      cursor: z.string().nullable(),
+    }),
+  )
+  .handler(({ data }) => {
+    const { conn, driver } = redisFor(data.connectionId)
+    return driver.scanKeys(conn, data.database, {
+      pattern: data.pattern,
+      cursor: data.cursor,
+      count: REDIS_PAGE_SIZE,
+    })
+  })
+
+export const getRedisValue = createServerFn({ method: 'GET' })
+  .validator(
+    z.object({
+      connectionId: z.string(),
+      database: redisDb,
+      key: z.string(),
+      cursor: z.string().nullable(),
+    }),
+  )
+  .handler(({ data }) => {
+    const { conn, driver } = redisFor(data.connectionId)
+    return driver.readKey(conn, data.database, data.key, { cursor: data.cursor })
+  })
+
+export const getRedisCommandNames = createServerFn({ method: 'GET' })
+  .validator(z.object({ connectionId: z.string() }))
+  .handler(({ data }) => {
+    const { conn, driver } = redisFor(data.connectionId)
+    return driver.commandNames(conn)
+  })
+
+/** The console runs any command, as the SQL editor runs any statement. `database: null` is the connection's own. */
+export const runRedisCommand = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({ connectionId: z.string(), database: redisDb.nullable(), command: z.string() }),
+  )
+  .handler(async ({ data }): Promise<RedisCommandResult> => {
+    const { conn, driver } = redisFor(data.connectionId)
+    try {
+      const argv = parseRedisCommand(data.command)
+      const started = performance.now()
+      const reply = await driver.command(conn, data.database ?? defaultDb(conn), argv, {
+        readOnly: false,
+      })
+      return { ok: true, reply, elapsedMs: Math.round(performance.now() - started) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
 

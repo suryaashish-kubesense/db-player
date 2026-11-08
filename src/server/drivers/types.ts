@@ -11,7 +11,7 @@ import type {
 
 export type TableRef = { database: string; table: string }
 
-export interface Driver {
+export interface SqlDriver {
   test(conn: Connection): Promise<{ version: string }>
   listDatabases(conn: Connection): Promise<string[]>
   listTables(conn: Connection, database: string): Promise<TableInfo[]>

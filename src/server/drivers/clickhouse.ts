@@ -9,7 +9,7 @@ import type {
   TableSchema,
 } from '~/lib/types'
 import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns } from './shared'
-import type { Driver, TableRef } from './types'
+import type { SqlDriver, TableRef } from './types'
 
 /** One client per database, because the HTTP interface picks the database per client. */
 const clients = new Map<string, { key: string; byDatabase: Map<string, ClickHouseClient> }>()
@@ -123,7 +123,7 @@ const MUTATION_SETTINGS = { mutations_sync: '2' } as never
 /** Level 2 refuses writes and DDL but still lets the client pass its own settings. */
 const READ_ONLY_SETTINGS = { readonly: '2' } as never
 
-export const clickhouseDriver: Driver = {
+export const clickhouseDriver: SqlDriver = {
   async test(conn) {
     const rows = await objects(getClient(conn), 'SELECT version() AS v')
     return { version: String(rows[0]?.v) }

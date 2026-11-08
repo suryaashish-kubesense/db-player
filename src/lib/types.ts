@@ -1,12 +1,24 @@
 import { z } from 'zod'
 
-export const DB_KINDS = ['mysql', 'clickhouse'] as const
+export const DB_KINDS = ['mysql', 'clickhouse', 'redis'] as const
 export type DbKind = (typeof DB_KINDS)[number]
 
-export const DB_KIND_INFO: Record<DbKind, { label: string; defaultPort: number }> = {
-  mysql: { label: 'MySQL', defaultPort: 3306 },
-  clickhouse: { label: 'ClickHouse', defaultPort: 8123 },
-}
+export type KindFamily = 'sql' | 'redis'
+
+export const DB_KIND_INFO = {
+  mysql: { label: 'MySQL', defaultPort: 3306, family: 'sql' },
+  clickhouse: { label: 'ClickHouse', defaultPort: 8123, family: 'sql' },
+  redis: { label: 'Redis', defaultPort: 6379, family: 'redis' },
+} as const satisfies Record<DbKind, { label: string; defaultPort: number; family: KindFamily }>
+
+export type SqlKind = {
+  [K in DbKind]: (typeof DB_KIND_INFO)[K]['family'] extends 'sql' ? K : never
+}[DbKind]
+export type RedisKind = Exclude<DbKind, SqlKind>
+
+export const isRedisKind = (kind: DbKind): kind is RedisKind =>
+  DB_KIND_INFO[kind].family === 'redis'
+export const isSqlKind = (kind: DbKind): kind is SqlKind => DB_KIND_INFO[kind].family === 'sql'
 
 export const FOLDER_COLORS = {
   gray: '#8a8a8a',
@@ -43,17 +55,34 @@ export const folderInputSchema = z.object({
 })
 export type FolderInput = z.infer<typeof folderInputSchema>
 
-export const connectionInputSchema = z.object({
-  folderId: z.string().nullable(),
-  name: z.string().trim().min(1, 'Name is required').max(80),
-  kind: z.enum(DB_KINDS),
-  host: z.string().trim().min(1, 'Host is required'),
-  port: z.number().int().min(1).max(65535),
-  user: z.string().trim().min(1, 'User is required'),
-  password: z.string(),
-  database: z.string().trim().nullable(),
-  secure: z.boolean(),
-})
+export const REDIS_MAX_DB_INDEX = 9999
+
+/** Redis reuses `user` as the optional ACL user and `database` as the default db index ("0"). */
+export const connectionInputSchema = z
+  .object({
+    folderId: z.string().nullable(),
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    kind: z.enum(DB_KINDS),
+    host: z.string().trim().min(1, 'Host is required'),
+    port: z.number().int().min(1).max(65535),
+    user: z.string().trim(),
+    password: z.string(),
+    database: z.string().trim().nullable(),
+    secure: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    if (!isRedisKind(v.kind)) {
+      if (!v.user) ctx.addIssue({ code: 'custom', path: ['user'], message: 'User is required' })
+      return
+    }
+    const index = v.database ? Number(v.database) : 0
+    if (!/^\d*$/.test(v.database ?? '') || index > REDIS_MAX_DB_INDEX)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['database'],
+        message: `Database index must be a whole number from 0 to ${REDIS_MAX_DB_INDEX}`,
+      })
+  })
 export type ConnectionInput = z.infer<typeof connectionInputSchema>
 
 export type Column = {

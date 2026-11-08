@@ -15,7 +15,7 @@ import type {
   TableSchema,
 } from '~/lib/types'
 import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns, normalizeCell } from './shared'
-import type { Driver, TableRef } from './types'
+import type { SqlDriver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
 
@@ -164,7 +164,7 @@ async function rowsOf(
   return rows as Record<string, string | number | null>[]
 }
 
-export const mysqlDriver: Driver = {
+export const mysqlDriver: SqlDriver = {
   async test(conn) {
     const rows = await rowsOf(getPool(conn), 'SELECT VERSION() AS v', [])
     return { version: String(rows[0]?.v) }

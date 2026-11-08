@@ -5,7 +5,14 @@ import { useDebouncer } from '@tanstack/react-pacer'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { connectionsQuery, databasesQuery, sqlSchemaQuery } from '~/lib/queries'
-import type { ConnectionSummary, QueryResult, SqlSchemaResult, TabOf } from '~/lib/types'
+import {
+  isRedisKind,
+  type ConnectionSummary,
+  type QueryResult,
+  type SqlKind,
+  type SqlSchemaResult,
+  type TabOf,
+} from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { runQuery } from '~/server/fns'
 import { color, fontSize, radius, size, space } from '../tokens.stylex'
@@ -110,10 +117,21 @@ export function SqlEditor({ tab }: { tab: TabOf<'sql'> }) {
   const connection = useQuery(connectionsQuery()).data?.find(
     (c) => c.id === tab.target.connectionId,
   )
-  return connection ? <SqlTab tab={tab} connection={connection} /> : null
+  if (!connection) return null
+  return isRedisKind(connection.kind) ? null : (
+    <SqlTab tab={tab} connection={connection} kind={connection.kind} />
+  )
 }
 
-function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: ConnectionSummary }) {
+function SqlTab({
+  tab,
+  connection,
+  kind,
+}: {
+  tab: TabOf<'sql'>
+  connection: ConnectionSummary
+  kind: SqlKind
+}) {
   const connectionId = connection.id
   const { database } = tab.target
   const qc = useQueryClient()
@@ -206,7 +224,7 @@ function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: Connection
       <div {...stylex.props(styles.editor)}>
         <SqlCodeEditor
           ref={editor}
-          kind={connection.kind}
+          kind={kind}
           schema={completion}
           initialDoc={tab.sql}
           onDocChange={saveDraft.maybeExecute}
