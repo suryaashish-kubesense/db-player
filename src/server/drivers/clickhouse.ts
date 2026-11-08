@@ -8,7 +8,7 @@ import type {
   TableInfo,
   TableSchema,
 } from '~/lib/types'
-import { fingerprint } from './shared'
+import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns } from './shared'
 import type { Driver, TableRef } from './types'
 
 const clients = new Map<string, { key: string; client: ClickHouseClient }>()
@@ -164,6 +164,21 @@ export const clickhouseDriver: Driver = {
           ? 'This table has no sorting key (ORDER BY tuple()), so rows cannot be addressed safely. Editing is disabled.'
           : null,
     }
+  },
+
+  async sqlSchema(conn) {
+    const defaultDatabase = conn.database || 'default'
+    const rows = await objects(
+      getClient(conn),
+      `SELECT database AS db, table AS tbl, name AS col, type
+         FROM system.columns
+        WHERE database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema')
+           OR database = {def:String}
+        ORDER BY database, table, position
+        LIMIT ${SQL_SCHEMA_ROW_CAP}`,
+      { def: defaultDatabase },
+    )
+    return { defaultDatabase, schema: groupColumns(rows) }
   },
 
   async query(conn, sql, { limit }): Promise<QueryResult> {

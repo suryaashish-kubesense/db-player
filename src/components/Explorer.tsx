@@ -172,6 +172,7 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
             onClick={() => {
               void qc.invalidateQueries({ queryKey: ['databases', connection.id] })
               void qc.invalidateQueries({ queryKey: ['tables', connection.id] })
+              void qc.invalidateQueries({ queryKey: ['sqlSchema', connection.id] })
             }}
           >
             <Refresh />

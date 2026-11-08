@@ -4,6 +4,7 @@ import type {
   RowPage,
   RowValues,
   SelectOptions,
+  SqlSchemaResult,
   TableInfo,
   TableSchema,
 } from '~/lib/types'
@@ -15,6 +16,8 @@ export interface Driver {
   listDatabases(conn: Connection): Promise<string[]>
   listTables(conn: Connection, database: string): Promise<TableInfo[]>
   describeTable(conn: Connection, ref: TableRef): Promise<TableSchema>
+  /** Every table's columns in one round trip, minus system databases unless one is the default. */
+  sqlSchema(conn: Connection): Promise<SqlSchemaResult>
   query(conn: Connection, sql: string, opts: { limit: number }): Promise<QueryResult>
   selectRows(conn: Connection, ref: TableRef, opts: SelectOptions): Promise<RowPage>
   /** `key` holds the key-column values identifying the row; `changes` the new values. */

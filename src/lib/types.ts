@@ -64,6 +64,13 @@ export type Column = {
   default: string | null
 }
 
+export type SchemaColumn = { name: string; type: string }
+
+/** `{ [database]: { [table]: columns } }` for every table the SQL editor can complete. */
+export type SqlSchema = Record<string, Record<string, SchemaColumn[]>>
+
+export type SqlSchemaResult = { defaultDatabase: string | null; schema: SqlSchema }
+
 export type TableInfo = { name: string; isView: boolean }
 
 export type TableSchema = {
