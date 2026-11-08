@@ -127,7 +127,8 @@ export type Tab = {
 }
 export type TabOf<K extends TabTarget['kind']> = Tab & { target: Extract<TabTarget, { kind: K }> }
 
-export type Workspace = { tabs: Tab[]; activeTabId: TabId | null }
+/** `revision` only ever grows on the server, so the newer of two snapshots is the one with the higher number. */
+export type Workspace = { tabs: Tab[]; activeTabId: TabId | null; revision: number }
 
 export const tabIdSchema = z.custom<TabId>((v) => typeof v === 'string' && v.length > 0)
 
