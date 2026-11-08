@@ -1,13 +1,23 @@
 // Packs the app, installs the tarball like a user would, and checks the installed `db-player` binary
-// both directly and through npx. Uses port 3701 and /tmp/dbp-scratch; no databases needed.
+// both directly and through npx. Uses a free port and /tmp/dbp-scratch; no databases needed.
 // node dev/npx-check.mjs
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const scratch = '/tmp/dbp-scratch'
-const PORT = 3701
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const probe = createServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(port))
+    })
+  })
+const PORT = await freePort()
 const base = `http://127.0.0.1:${PORT}`
 const dataFile = `${scratch}/npx/db.sqlite`
 const version = JSON.parse(readFileSync(`${root}/package.json`, 'utf8')).version
@@ -34,18 +44,28 @@ const run = (cmd, args, opts = {}) =>
     ...opts,
   })
 
-const killPort = () => {
-  try {
-    for (const pid of execFileSync('lsof', [`-tiTCP:${PORT}`, '-sTCP:LISTEN'], {
-      encoding: 'utf8',
-    }).split('\n')) {
-      if (pid) process.kill(Number(pid), 'SIGKILL')
-    }
-  } catch {}
+const spawned = new Set()
+const spawnTracked = (cmd, args, extraEnv = {}) => {
+  const child = spawn(cmd, args, {
+    env: { ...env, ...extraEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  })
+  spawned.add(child)
+  child.on('exit', () => spawned.delete(child))
+  return child
+}
+const killSpawned = () => {
+  for (const child of spawned) {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch {}
+  }
+  spawned.clear()
 }
 
 function start(cmd, args) {
-  const child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawnTracked(cmd, args)
   let out = ''
   const ready = new Promise((resolve) => {
     const onData = (chunk) => {
@@ -60,9 +80,9 @@ function start(cmd, args) {
   return { child, ready, output: () => out }
 }
 
-const exit = (cmd, args) =>
+const exit = (cmd, args, extraEnv) =>
   new Promise((resolve) => {
-    const child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnTracked(cmd, args, extraEnv)
     let out = ''
     child.stdout.on('data', (c) => (out += c))
     child.stderr.on('data', (c) => (out += c))
@@ -102,7 +122,6 @@ async function stop(server) {
   )
 }
 
-killPort()
 rmSync(scratch, { recursive: true, force: true })
 mkdirSync(`${scratch}/pack`, { recursive: true })
 mkdirSync(`${scratch}/install`, { recursive: true })
@@ -128,6 +147,17 @@ try {
     `exit ${second.code}`,
   )
   await stop(installed)
+  for (const { label, argv, extraEnv } of [
+    { label: "--port ''", argv: ['--port', '', '--no-open', '--data', dataFile], extraEnv: {} },
+    { label: "PORT=''", argv: ['--no-open', '--data', dataFile], extraEnv: { PORT: '' } },
+  ]) {
+    const bad = await exit(bin, argv, extraEnv)
+    check(
+      `${String(label)} exits 1 with Invalid port`,
+      bad.code === 1 && bad.out.includes('Invalid port'),
+      `exit ${bad.code}`,
+    )
+  }
   check(
     'SIGTERM stops the server',
     !(await fetch(base).then(
@@ -153,7 +183,7 @@ try {
 } catch (error) {
   check('check script ran to the end', false, String(error.stderr ?? error.message).slice(0, 500))
 } finally {
-  killPort()
+  killSpawned()
 }
 
 console.log(`\n${passes} passed, ${failures} failed`)
