@@ -41,9 +41,14 @@ if (existsSync(appDb)) {
     .all()
   if (tables.length === 2) {
     db.exec(
+      "DELETE FROM tabs WHERE connection_id IN (SELECT id FROM connections WHERE name IN ('mysql-shop','ch-shop'))",
+    )
+    db.exec(
       "DELETE FROM connections WHERE name IN ('mysql-shop','ch-shop'); DELETE FROM folders WHERE name IN ('Local','Local DBs','Scratch');",
     )
-    db.exec('DELETE FROM tabs; UPDATE workspace SET active_tab_id = NULL')
+    db.exec(
+      'UPDATE workspace SET active_tab_id = NULL WHERE active_tab_id NOT IN (SELECT id FROM tabs)',
+    )
   }
   db.close()
 }
@@ -104,7 +109,7 @@ async function runSql(sql) {
 
 try {
   await page.goto(BASE, { waitUntil: 'networkidle' })
-  await page.getByText('Pick a connection').waitFor()
+  await page.getByRole('button', { name: 'New connection' }).first().waitFor()
   await shot('01-empty')
 
   // folders
