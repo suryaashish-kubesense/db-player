@@ -4,6 +4,7 @@ import { useLayout } from '~/lib/layout'
 import { color, fontSize, size, space } from '../tokens.stylex'
 import { Button } from './ui/Button'
 import { Kbd } from './ui/Kbd'
+import { Logo } from './ui/Logo'
 import { PanelLeft } from './ui/icons'
 import { Tooltip } from './ui/Tooltip'
 
@@ -41,6 +42,7 @@ export function TopBar() {
           <PanelLeft size={16} />
         </Button>
       </Tooltip>
+      <Logo />
       <span {...stylex.props(styles.brand)}>db-player</span>
     </header>
   )
