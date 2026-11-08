@@ -4,8 +4,9 @@ import mysql, {
   type FieldPacket,
   type ResultSetHeader,
 } from 'mysql2/promise'
-import mysqlCore from 'mysql2'
+import mysqlCore, { type Connection as CoreConnection } from 'mysql2'
 import type {
+  Cell,
   Column,
   Connection,
   QueryResult,
@@ -96,27 +97,44 @@ async function run(
   limit: number,
 ): Promise<QueryResult> {
   const started = performance.now()
-  const [data, fields] = await pool.query({ sql, values: params, rowsAsArray: true })
-  const elapsedMs = Math.round(performance.now() - started)
-  if (Array.isArray(data) && fields) {
-    const all = data as unknown[][]
-    const rows = all.slice(0, limit).map((r) => r.map(normalizeCell))
-    return {
-      columns: fields.map((f) => ({ name: f.name, type: fieldType(f) })),
-      rows,
-      rowCount: rows.length,
-      elapsedMs,
-      truncated: all.length > limit,
-    }
-  }
-  const header = data as ResultSetHeader
-  return {
-    columns: [],
-    rows: [],
-    rowCount: 0,
-    elapsedMs,
-    truncated: false,
-    affectedRows: header.affectedRows,
+  const conn = await pool.getConnection()
+  let overflowed = false
+  try {
+    const out = await new Promise<Omit<QueryResult, 'elapsedMs'>>((resolve, reject) => {
+      const rows: Cell[][] = []
+      let fields: FieldPacket[] | undefined
+      let affectedRows: number | undefined
+      const finish = (truncated: boolean) =>
+        resolve({
+          columns: fields?.map((f) => ({ name: f.name, type: fieldType(f) })) ?? [],
+          rows,
+          rowCount: rows.length,
+          truncated,
+          ...(affectedRows === undefined ? {} : { affectedRows }),
+        })
+      const query = (conn.connection as unknown as CoreConnection).query({ sql, values: params, rowsAsArray: true })
+      query.on('fields', (f: FieldPacket[] | undefined) => {
+        fields = f
+      })
+      query.on('result', (row: unknown) => {
+        if (!Array.isArray(row)) {
+          affectedRows = (row as ResultSetHeader).affectedRows
+          return
+        }
+        if (rows.length >= limit) {
+          overflowed = true
+          conn.destroy()
+          finish(true)
+          return
+        }
+        rows.push((row as unknown[]).map(normalizeCell))
+      })
+      query.on('error', reject)
+      query.on('end', () => finish(false))
+    })
+    return { ...out, elapsedMs: Math.round(performance.now() - started) }
+  } finally {
+    if (!overflowed) conn.release()
   }
 }
 
