@@ -2,6 +2,26 @@
 
 Browse and edit MySQL and ClickHouse databases locally.
 
+## Run it
+
+```
+npx db-player@latest
+```
+
+This downloads the newest release, starts it on http://127.0.0.1:3700 and opens your browser. It needs Node 22.13 or newer.
+
+| Flag               | Default                                              | Meaning                               |
+| ------------------ | ---------------------------------------------------- | ------------------------------------- |
+| `-p`, `--port <n>` | `$PORT` or `3700`                                    | Port to listen on                     |
+| `--host <addr>`    | `127.0.0.1`                                          | Address to bind. Keep it on loopback. |
+| `--data <file>`    | `$DB_PLAYER_DATA` or `~/.db-player/db-player.sqlite` | SQLite store for connections and tabs |
+| `--no-open`        |                                                      | Do not open the browser               |
+| `-v`, `--version`  |                                                      | Print the version                     |
+
+Connections, saved passwords and the MCP token live in the `--data` file, so back it up and keep it private. db-player prints a line when a newer version exists. Set `DB_PLAYER_NO_UPDATE_CHECK=1` to turn that off.
+
+## Develop
+
 - `pnpm install`, then `vp dev` serves the app on http://localhost:3700
 - Connections and folders live in `./data/db-player.sqlite` (gitignored). Passwords stay on the server.
 - `vp check`, `vp build`, `pnpm typecheck` verify the project. See `dev/README.md` for the docker databases and the e2e script.
