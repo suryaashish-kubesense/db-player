@@ -1,15 +1,17 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
-import type { QueryResult } from '~/lib/types'
+import { sqlSchemaQuery } from '~/lib/queries'
+import type { ConnectionSummary, QueryResult } from '~/lib/types'
 import { runQuery } from '~/server/fns'
 import { color, fontSize, radius, size, space } from '../tokens.stylex'
 import { DataGrid } from './DataGrid'
+import { SqlCodeEditor, type EditorStatus, type SqlCodeEditorHandle } from './SqlCodeEditor'
 import { Button } from './ui/Button'
-import { Play } from './ui/icons'
-import { Textarea } from './ui/Input'
+import { Play, Refresh } from './ui/icons'
+import { Tooltip } from './ui/Tooltip'
 import { Kbd } from './ui/Kbd'
 import { Num } from './ui/Num'
 
@@ -98,11 +100,13 @@ function Summary({ result }: { result: QueryResult }) {
   )
 }
 
-export function SqlEditor({ connectionId }: { connectionId: string }) {
+export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
+  const connectionId = connection.id
   const qc = useQueryClient()
-  const [sql, setSql] = useState('')
+  const schema = useQuery(sqlSchemaQuery(connectionId))
+  const [status, setStatus] = useState<EditorStatus>({ empty: true, hasSelection: false })
   const [outcome, setOutcome] = useState<Outcome | null>(null)
-  const ref = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<SqlCodeEditorHandle>(null)
 
   const run = useMutation({
     mutationFn: runQuery,
@@ -112,17 +116,18 @@ export function SqlEditor({ connectionId }: { connectionId: string }) {
         await qc.invalidateQueries({ queryKey: ['tables', connectionId] })
         await qc.invalidateQueries({ queryKey: ['rows', connectionId] })
         await qc.invalidateQueries({ queryKey: ['schema', connectionId] })
+        await qc.invalidateQueries({ queryKey: ['sqlSchema', connectionId] })
       }
     },
     onError: (error) => setOutcome({ ok: false, error: errorMessage(error) }),
   })
 
   const execute = () => {
-    const text = ref.current?.value.trim() ?? ''
+    const text = editor.current?.runnableText().trim() ?? ''
     if (text && !run.isPending) run.mutate({ data: { connectionId, sql: text } })
   }
 
-  useHotkey('Mod+Enter', execute)
+  useHotkey('Mod+Enter', execute, { ignoreDefaultPrevented: true })
 
   const result = outcome?.ok ? outcome.result : null
 
@@ -131,20 +136,30 @@ export function SqlEditor({ connectionId }: { connectionId: string }) {
       <div {...stylex.props(styles.header)}>
         <span {...stylex.props(styles.title)}>SQL editor</span>
         <div {...stylex.props(styles.run)}>
+          <Tooltip label="Refresh schema for autocomplete">
+            <Button
+              variant="ghost"
+              icon
+              aria-label="Refresh schema"
+              disabled={schema.isFetching}
+              onClick={() => void schema.refetch()}
+            >
+              <Refresh />
+            </Button>
+          </Tooltip>
           <Kbd>⌘↵</Kbd>
-          <Button variant="primary" onClick={execute} disabled={run.isPending || sql.trim() === ''}>
-            <Play /> {run.isPending ? 'Running…' : 'Run'}
+          <Button variant="primary" onClick={execute} disabled={run.isPending || status.empty}>
+            <Play /> {run.isPending ? 'Running…' : status.hasSelection ? 'Run selection' : 'Run'}
           </Button>
         </div>
       </div>
       <div {...stylex.props(styles.editor)}>
-        <Textarea
-          textareaRef={ref}
-          aria-label="SQL"
-          placeholder="SELECT * FROM …"
-          value={sql}
-          onChange={(e) => setSql(e.target.value)}
-          fill
+        <SqlCodeEditor
+          ref={editor}
+          kind={connection.kind}
+          schema={schema.data}
+          onStatus={setStatus}
+          onRun={execute}
         />
       </div>
       <div {...stylex.props(styles.resultsHeader)}>
