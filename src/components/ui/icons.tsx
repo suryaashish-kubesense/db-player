@@ -114,3 +114,20 @@ export const Close = (p: IconProps) => (
     <path d="m4 4 8 8M12 4l-8 8" />
   </Icon>
 )
+export const Copy = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+    <path d="M10.5 5.5v-1A1.5 1.5 0 0 0 9 3H4.5A1.5 1.5 0 0 0 3 4.5V9a1.5 1.5 0 0 0 1.5 1.5h1" />
+  </Icon>
+)
+export const Eye = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+    <circle cx="8" cy="8" r="1.8" />
+  </Icon>
+)
+export const EyeOff = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 2.5l11 11M6.4 4a6.3 6.3 0 0 1 1.6-.5c4 0 6.5 4.5 6.5 4.5a11 11 0 0 1-2 2.5M4 5.3A11 11 0 0 0 1.5 8S4 12.5 8 12.5c.8 0 1.5-.2 2.1-.4M6.6 6.6a1.8 1.8 0 0 0 2.8 2.2" />
+  </Icon>
+)
