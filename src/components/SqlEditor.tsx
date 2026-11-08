@@ -5,45 +5,70 @@ import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import type { QueryResult } from '~/lib/types'
 import { runQuery } from '~/server/fns'
-import { color, font } from '../tokens.stylex'
+import { color, fontSize, radius, size, space } from '../tokens.stylex'
 import { DataGrid } from './DataGrid'
 import { Button } from './ui/Button'
 import { Play } from './ui/icons'
 import { Textarea } from './ui/Input'
+import { Kbd } from './ui/Kbd'
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
-  top: { padding: 10, display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 },
-  editor: { height: 170 },
-  bar: { display: 'flex', alignItems: 'center', gap: 10 },
-  status: { fontSize: 12, color: color.muted },
-  results: {
+  header: {
     display: 'flex',
-    flexDirection: 'column',
-    flex: 1,
-    minHeight: 0,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: size.bar,
+    paddingInline: space.s4,
+    flexShrink: 0,
+  },
+  title: { fontSize: fontSize.sm, fontWeight: 600 },
+  run: { display: 'flex', alignItems: 'center', gap: space.s2 },
+  editor: { paddingInline: space.s3, paddingBottom: space.s3, flexShrink: 0, height: 188 },
+  resultsHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 32,
+    paddingInline: space.s4,
+    flexShrink: 0,
+    fontSize: fontSize.xs,
+    color: color.muted,
+    backgroundColor: color.surface,
     borderTopWidth: 1,
     borderTopStyle: 'solid',
     borderTopColor: color.border,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.border,
   },
+  resultsLabel: { fontWeight: 500, color: color.text },
+  status: { fontVariantNumeric: 'tabular-nums' },
+  results: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
   error: {
-    margin: 10,
-    padding: 12,
-    fontFamily: font.mono,
-    fontSize: 12,
+    margin: space.s3,
+    padding: space.s3,
+    fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
+    fontSize: fontSize.xs,
     color: color.danger,
     backgroundColor: color.dangerBg,
     borderWidth: 1,
     borderStyle: 'solid',
     borderColor: color.danger,
-    borderRadius: 6,
+    borderRadius: radius.md,
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
   },
-  note: { padding: 16, fontSize: 12, color: color.muted },
+  note: { padding: space.s4, fontSize: fontSize.xs, color: color.muted },
 })
 
 type Outcome = { ok: true; result: QueryResult } | { ok: false; error: string }
+
+function summary(result: QueryResult): string {
+  if (result.columns.length > 0)
+    return `${result.rowCount} row${result.rowCount === 1 ? '' : 's'}${result.truncated ? ' (truncated at 1000)' : ''} · ${result.elapsedMs} ms`
+  return `OK${result.affectedRows !== undefined ? ` · ${result.affectedRows} rows affected` : ''} · ${result.elapsedMs} ms`
+}
 
 export function SqlEditor({ connectionId }: { connectionId: string }) {
   const qc = useQueryClient()
@@ -75,29 +100,28 @@ export function SqlEditor({ connectionId }: { connectionId: string }) {
 
   return (
     <div {...stylex.props(styles.wrap)}>
-      <div {...stylex.props(styles.top)}>
-        <div {...stylex.props(styles.editor)}>
-          <Textarea
-            textareaRef={ref}
-            aria-label="SQL"
-            placeholder="SELECT * FROM ...   (Cmd/Ctrl+Enter to run)"
-            value={sql}
-            onChange={(e) => setSql(e.target.value)}
-            rows={8}
-          />
-        </div>
-        <div {...stylex.props(styles.bar)}>
+      <div {...stylex.props(styles.header)}>
+        <span {...stylex.props(styles.title)}>SQL editor</span>
+        <div {...stylex.props(styles.run)}>
+          <Kbd>⌘↵</Kbd>
           <Button variant="primary" onClick={execute} disabled={run.isPending || sql.trim() === ''}>
-            <Play /> {run.isPending ? 'Running...' : 'Run'}
+            <Play /> {run.isPending ? 'Running…' : 'Run'}
           </Button>
-          <span {...stylex.props(styles.status)}>
-            {result
-              ? result.columns.length > 0
-                ? `${result.rowCount} row${result.rowCount === 1 ? '' : 's'}${result.truncated ? ' (truncated at 1000)' : ''} · ${result.elapsedMs} ms`
-                : `OK${result.affectedRows !== undefined ? ` · ${result.affectedRows} rows affected` : ''} · ${result.elapsedMs} ms`
-              : ''}
-          </span>
         </div>
+      </div>
+      <div {...stylex.props(styles.editor)}>
+        <Textarea
+          textareaRef={ref}
+          aria-label="SQL"
+          placeholder="SELECT * FROM …"
+          value={sql}
+          onChange={(e) => setSql(e.target.value)}
+          fill
+        />
+      </div>
+      <div {...stylex.props(styles.resultsHeader)}>
+        <span {...stylex.props(styles.resultsLabel)}>Results</span>
+        <span {...stylex.props(styles.status)}>{result ? summary(result) : ''}</span>
       </div>
       <div {...stylex.props(styles.results)}>
         {outcome && !outcome.ok ? (
@@ -108,7 +132,7 @@ export function SqlEditor({ connectionId }: { connectionId: string }) {
         {result && result.columns.length > 0 ? (
           <DataGrid columns={result.columns} rows={result.rows} />
         ) : null}
-        {!outcome ? <div {...stylex.props(styles.note)}>Results appear here.</div> : null}
+        {!outcome ? <div {...stylex.props(styles.note)}>Run a query to see results.</div> : null}
       </div>
     </div>
   )

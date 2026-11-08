@@ -13,12 +13,12 @@ import { errorMessage } from '~/lib/format'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
 import type { Cell, OrderBy } from '~/lib/types'
 import { deleteRows, insertRow, updateRow } from '~/server/fns'
-import { color, font } from '../tokens.stylex'
+import { color, duration, ease, fontSize, size, space } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DataGrid, type GridColumn } from './DataGrid'
 import { InsertRowDialog } from './InsertRowDialog'
 import { Button } from './ui/Button'
-import { Plus, Refresh, Trash } from './ui/icons'
+import { ChevronLeft, ChevronRight, Key, Plus, Refresh, Trash } from './ui/icons'
 import { Input } from './ui/Input'
 import { Tabs } from './ui/Tabs'
 
@@ -29,33 +29,45 @@ const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
   title: {
     display: 'flex',
-    gap: 8,
-    height: 40,
-    paddingInline: 14,
+    gap: 6,
+    height: size.bar,
+    paddingInline: space.s4,
     flexShrink: 0,
     alignSelf: 'stretch',
     alignItems: 'center',
+    fontSize: fontSize.sm,
   },
-  crumb: { color: color.muted, fontFamily: font.mono, fontSize: 12 },
-  name: { fontWeight: 600, fontFamily: font.mono },
+  crumb: { color: color.muted },
+  name: { fontWeight: 600 },
   toolbar: {
     display: 'flex',
     alignItems: 'center',
-    gap: 8,
-    paddingInline: 10,
-    paddingBlock: 8,
+    gap: space.s2,
+    paddingInline: space.s3,
+    paddingBlock: space.s2,
     flexShrink: 0,
     borderBottomWidth: 1,
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
-  where: { flex: 1, maxWidth: 520 },
+  where: { flex: '1 1 320px', minWidth: 160, maxWidth: 480 },
   spacer: { flex: 1 },
-  info: { fontSize: 12, color: color.muted, whiteSpace: 'nowrap' },
+  pager: { display: 'flex', alignItems: 'center', gap: space.s2, flexShrink: 0 },
+  info: {
+    fontSize: fontSize.xs,
+    color: color.muted,
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+    transitionProperty: 'opacity',
+    transitionDuration: duration.popup,
+    transitionTimingFunction: ease.out,
+  },
+  infoBusy: { opacity: 0.5 },
+  buttons: { display: 'flex', gap: 4 },
   banner: {
     paddingBlock: 6,
-    paddingInline: 12,
-    fontSize: 12,
+    paddingInline: space.s3,
+    fontSize: fontSize.xs,
     color: color.muted,
     backgroundColor: color.surface,
     borderBottomWidth: 1,
@@ -64,10 +76,9 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   error: {
-    paddingBlock: 8,
-    paddingInline: 12,
-    fontSize: 12,
-    fontFamily: font.mono,
+    paddingBlock: space.s2,
+    paddingInline: space.s3,
+    fontSize: fontSize.xs,
     color: color.danger,
     backgroundColor: color.dangerBg,
     borderBottomWidth: 1,
@@ -83,15 +94,15 @@ const styles = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     transitionProperty: 'opacity',
-    transitionDuration: '150ms',
+    transitionDuration: duration.popup,
   },
   dimmed: { opacity: 0.5, pointerEvents: 'none', transitionDelay: '150ms' },
-  structure: { overflow: 'auto', padding: 12 },
-  table: { borderCollapse: 'collapse', fontSize: 12 },
+  structure: { overflow: 'auto', padding: space.s3 },
+  table: { borderCollapse: 'collapse', fontSize: fontSize.xs },
   th: {
     textAlign: 'left',
     paddingBlock: 6,
-    paddingInline: 12,
+    paddingInline: space.s3,
     color: color.muted,
     fontWeight: 500,
     borderBottomWidth: 1,
@@ -100,12 +111,12 @@ const styles = stylex.create({
   },
   td: {
     paddingBlock: 6,
-    paddingInline: 12,
-    fontFamily: font.mono,
+    paddingInline: space.s3,
     borderBottomWidth: 1,
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
+  keyCell: { color: color.muted },
 })
 
 type Props = { connectionId: string; database: string; table: string }
@@ -206,7 +217,7 @@ export function TableView({ connectionId, database, table }: Props) {
             inputRef={whereRef}
             mono
             aria-label="Row filter"
-            placeholder="WHERE clause, e.g. id > 10 (Cmd+Shift+F)"
+            placeholder="WHERE …"
             value={whereText}
             onChange={(e) => {
               setWhereText(e.target.value)
@@ -219,38 +230,46 @@ export function TableView({ connectionId, database, table }: Props) {
           <Refresh />
         </Button>
         <div {...stylex.props(styles.spacer)} />
-        <span {...stylex.props(styles.info)}>
-          {rows.isFetching ? 'Loading... ' : ''}
-          {from}-{to} of {total} · {rows.data?.result.elapsedMs ?? 0} ms
-        </span>
-        <Button
-          disabled={page === 0}
-          onClick={() => {
-            setPage(page - 1)
-            setSelected(NO_SELECTION)
-          }}
-        >
-          Prev
-        </Button>
-        <Button
-          disabled={to >= total}
-          onClick={() => {
-            setPage(page + 1)
-            setSelected(NO_SELECTION)
-          }}
-        >
-          Next
-        </Button>
+        {selected.size > 0 ? (
+          <Button
+            variant="danger"
+            onClick={() => setPendingDelete([...selected].map((i) => keyOf(data[i] ?? [])))}
+          >
+            <Trash /> Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}
+          </Button>
+        ) : null}
         <Button disabled={!editable} onClick={() => setAdding(true)}>
           <Plus /> Add row
         </Button>
-        <Button
-          variant="danger"
-          disabled={!editable || selected.size === 0}
-          onClick={() => setPendingDelete([...selected].map((i) => keyOf(data[i] ?? [])))}
-        >
-          <Trash /> Delete{selected.size > 0 ? ` (${selected.size})` : ''}
-        </Button>
+        <div {...stylex.props(styles.pager)}>
+          <span {...stylex.props(styles.info, rows.isFetching && styles.infoBusy)}>
+            {from}–{to} of {total} · {rows.data?.result.elapsedMs ?? 0} ms
+          </span>
+          <div {...stylex.props(styles.buttons)}>
+            <Button
+              icon
+              aria-label="Previous page"
+              disabled={page === 0}
+              onClick={() => {
+                setPage(page - 1)
+                setSelected(NO_SELECTION)
+              }}
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              icon
+              aria-label="Next page"
+              disabled={to >= total}
+              onClick={() => {
+                setPage(page + 1)
+                setSelected(NO_SELECTION)
+              }}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+        </div>
       </div>
       {schema.editBlockedReason ? (
         <div {...stylex.props(styles.banner)}>Read-only: {schema.editBlockedReason}</div>
@@ -269,6 +288,7 @@ export function TableView({ connectionId, database, table }: Props) {
         <DataGrid
           columns={columns}
           rows={data}
+          loading={rows.isPending}
           sort={sort}
           onSortChange={toggleSort}
           onCommit={editable ? onCommit : undefined}
@@ -297,7 +317,13 @@ export function TableView({ connectionId, database, table }: Props) {
               <td {...stylex.props(styles.td)}>{c.name}</td>
               <td {...stylex.props(styles.td)}>{c.type}</td>
               <td {...stylex.props(styles.td)}>{c.nullable ? 'yes' : 'no'}</td>
-              <td {...stylex.props(styles.td)}>{c.isPrimaryKey ? 'key' : ''}</td>
+              <td {...stylex.props(styles.td, styles.keyCell)}>
+                {c.isPrimaryKey ? (
+                  <span role="img" aria-label="Primary key">
+                    <Key />
+                  </span>
+                ) : null}
+              </td>
               <td {...stylex.props(styles.td)}>{c.default ?? ''}</td>
             </tr>
           ))}
