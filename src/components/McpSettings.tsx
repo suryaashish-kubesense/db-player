@@ -34,6 +34,14 @@ const styles = stylex.create({
     userSelect: 'all',
   },
   actions: { display: 'flex', gap: space.s2 },
+  hidden: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+  },
 })
 
 const MASK = '•'.repeat(43)
@@ -46,14 +54,28 @@ const COPY_CAPTION: Record<CopyState, (caption: string) => string> = {
   failed: () => 'Copy failed',
 }
 
-function CopyButton({ text, label, caption }: { text: string; label: string; caption?: string }) {
+function CopyButton({
+  text,
+  label,
+  noun,
+  caption,
+  announce,
+}: {
+  text: string
+  label: string
+  noun: string
+  caption?: string
+  announce: (message: string) => void
+}) {
   const [state, setState] = useState<CopyState>('idle')
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text)
       setState('copied')
+      announce(`${noun} copied`)
     } catch {
       setState('failed')
+      announce(`${noun} copy failed`)
     }
     setTimeout(() => setState('idle'), 1500)
   }
@@ -72,7 +94,13 @@ function CopyButton({ text, label, caption }: { text: string; label: string; cap
 
 export function McpSettings() {
   const queryClient = useQueryClient()
-  const { data: token } = useQuery(mcpTokenQuery())
+  const tokenQuery = useQuery(mcpTokenQuery())
+  const token = tokenQuery.data
+  const [announcement, setAnnouncement] = useState('')
+  const announce = (message: string) => {
+    setAnnouncement(message)
+    setTimeout(() => setAnnouncement(''), 1500)
+  }
   const [revealed, setRevealed] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const regenerate = useMutation({
@@ -89,6 +117,9 @@ export function McpSettings() {
       <h3 id="mcp" {...stylex.props(styles.heading)}>
         Agent access (MCP)
       </h3>
+      <div role="status" aria-live="polite" {...stylex.props(styles.hidden)}>
+        {announcement}
+      </div>
       <p {...stylex.props(styles.hint)}>
         Lets AI agents list your connections and run read-only queries. Writes, DDL and multiple
         statements are refused. For production, use a connection whose database user is read-only.
@@ -99,15 +130,30 @@ export function McpSettings() {
           <code data-testid="mcp-url" {...stylex.props(styles.value)}>
             {url}
           </code>
-          <CopyButton text={url} label="Copy URL" />
+          <CopyButton text={url} label="Copy URL" noun="URL" announce={announce} />
         </div>
       </div>
       <div {...stylex.props(styles.row)}>
         <span {...stylex.props(styles.label)}>Token</span>
         <div {...stylex.props(styles.line)}>
           <code data-testid="mcp-token" {...stylex.props(styles.value)}>
-            {token ? (revealed ? token : MASK) : 'Loading…'}
+            {token
+              ? revealed
+                ? token
+                : MASK
+              : tokenQuery.isError
+                ? 'Token unavailable'
+                : 'Loading…'}
           </code>
+          {!token && tokenQuery.isError ? (
+            <Button
+              small
+              onClick={() => void tokenQuery.refetch()}
+              disabled={tokenQuery.isFetching}
+            >
+              Retry
+            </Button>
+          ) : null}
           <Button
             small
             icon
@@ -117,7 +163,9 @@ export function McpSettings() {
           >
             {revealed ? <EyeOff /> : <Eye />}
           </Button>
-          {token ? <CopyButton text={token} label="Copy token" /> : null}
+          {token ? (
+            <CopyButton text={token} label="Copy token" noun="Token" announce={announce} />
+          ) : null}
         </div>
       </div>
       <div {...stylex.props(styles.row)}>
@@ -125,11 +173,19 @@ export function McpSettings() {
         <code data-testid="mcp-command" {...stylex.props(styles.value)}>
           {token
             ? command(revealed ? token : MASK).replace(' --header', ' \\\n  --header')
-            : 'Loading…'}
+            : tokenQuery.isError
+              ? 'Token unavailable'
+              : 'Loading…'}
         </code>
         <div {...stylex.props(styles.actions)}>
           {token ? (
-            <CopyButton text={command(token)} label="Copy command" caption="Copy command" />
+            <CopyButton
+              text={command(token)}
+              label="Copy command"
+              noun="Command"
+              caption="Copy command"
+              announce={announce}
+            />
           ) : null}
           <Button small variant="danger" onClick={() => setConfirming(true)}>
             Regenerate token

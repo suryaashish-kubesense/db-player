@@ -79,4 +79,9 @@ export const sqlSchemaQuery = (connectionId: string) =>
   })
 
 export const mcpTokenQuery = () =>
-  queryOptions({ queryKey: ['mcp-token'], queryFn: () => getMcpToken(), staleTime: Infinity })
+  queryOptions({
+    queryKey: ['mcp-token'],
+    queryFn: () => getMcpToken(),
+    staleTime: Infinity,
+    retry: false,
+  })

@@ -699,7 +699,17 @@ check(
 )
 await page.screenshot({ path: `${shots}mcp-settings.png` })
 await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+const announced = (text) =>
+  page
+    .getByRole('status')
+    .filter({ hasText: text })
+    .waitFor({ timeout: 1000 })
+    .then(() => true)
+    .catch(() => false)
+await page.getByRole('button', { name: 'Copy URL' }).click()
+check('copying the URL is announced in the live region', await announced('URL copied'))
 await page.getByRole('button', { name: 'Copy command' }).click()
+check('copying the command is announced in the live region', await announced('Command copied'))
 const copied = await page.evaluate(() => navigator.clipboard.readText())
 check(
   'copy command puts the full claude mcp add line on the clipboard',
@@ -708,6 +718,7 @@ check(
   copied.slice(0, 80),
 )
 await page.getByRole('button', { name: 'Copy token' }).click()
+check('copying the token is announced in the live region', await announced('Token copied'))
 check(
   'copy token puts the token on the clipboard',
   (await page.evaluate(() => navigator.clipboard.readText())) === stored,
@@ -716,12 +727,43 @@ await page.evaluate(() => {
   navigator.clipboard.writeText = () => Promise.reject(new Error('denied'))
 })
 await page.getByRole('button', { name: 'Copy command' }).click()
+check('a failed copy is announced in the live region', await announced('Command copy failed'))
 const failedButton = page.getByRole('button', { name: 'Copy command failed' })
 await failedButton.waitFor({ timeout: 1000 }).catch(() => {})
 check(
   'a rejected clipboard write shows Copy failed instead of an unhandled rejection',
   (await failedButton.innerText().catch(() => '')).trim() === 'Copy failed',
 )
+const tokenRequest = (url) =>
+  Buffer.from(url.pathname.split('/_serverFn/')[1] ?? '', 'base64url')
+    .toString()
+    .includes('getMcpToken')
+const failing = await page.context().newPage()
+await failing.route(tokenRequest, (route) => route.abort())
+await failing.goto(BASE, { waitUntil: 'networkidle' })
+await failing.getByRole('button', { name: 'Settings' }).first().click()
+await failing.getByRole('heading', { name: 'Agent access (MCP)' }).waitFor()
+const retry = failing.getByRole('button', { name: 'Retry' })
+await retry.waitFor({ timeout: 5000 }).catch(() => {})
+check(
+  'a failed token request shows an error and Retry instead of Loading',
+  (await retry.count()) === 1 &&
+    (await failing.getByTestId('mcp-token').innerText()).trim() === 'Token unavailable' &&
+    (await failing.getByText('Loading…').count()) === 0,
+)
+await failing.unroute(tokenRequest)
+await retry.click()
+await failing
+  .getByTestId('mcp-token')
+  .getByText(/^•+$/)
+  .waitFor({ timeout: 5000 })
+  .catch(() => {})
+check(
+  'Retry loads the token once the request succeeds',
+  /^•+$/.test((await failing.getByTestId('mcp-token').innerText()).trim()) &&
+    (await failing.getByRole('button', { name: 'Retry' }).count()) === 0,
+)
+await failing.close()
 await page.getByRole('button', { name: 'Regenerate token' }).click()
 await page
   .getByRole('alertdialog')
