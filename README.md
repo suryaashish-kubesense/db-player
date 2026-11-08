@@ -1,3 +1,5 @@
+<img src="public/favicon.svg" width="64" alt="">
+
 # db-player
 
 Browse and edit MySQL and ClickHouse databases locally.
