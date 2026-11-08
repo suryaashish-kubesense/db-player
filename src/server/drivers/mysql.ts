@@ -93,21 +93,6 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
 /** User SQL can change the session (`USE`, `SET`), so its connection is destroyed instead of returning to the pool. */
 type Session = { use: string | undefined; discard: boolean; readOnly?: boolean }
 
-/**
- * The session flag, unlike the transaction, also makes MySQL refuse DDL, which would otherwise
- * commit and run. A connection that cannot be put back to read-write must not return to the pool.
- */
-async function resetReadOnly(conn: PoolConnection, session: Session | undefined): Promise<boolean> {
-  if (!session?.readOnly) return true
-  try {
-    await conn.query('ROLLBACK')
-    await conn.query('SET SESSION TRANSACTION READ WRITE')
-    return true
-  } catch {
-    return false
-  }
-}
-
 async function run(
   pool: Pool,
   sql: string,
@@ -120,6 +105,7 @@ async function run(
   let overflowed = false
   try {
     if (session?.use) await conn.query('USE ??', [session.use])
+    // The session flag, unlike the transaction alone, also makes MySQL refuse DDL, which commits implicitly.
     if (session?.readOnly) {
       await conn.query('SET SESSION TRANSACTION READ ONLY')
       await conn.query('START TRANSACTION READ ONLY')
@@ -163,7 +149,7 @@ async function run(
     return { ...out, elapsedMs: Math.round(performance.now() - started) }
   } finally {
     if (!overflowed) {
-      if (session?.discard || !(await resetReadOnly(conn, session))) conn.destroy()
+      if (session?.discard) conn.destroy()
       else conn.release()
     }
   }
