@@ -55,9 +55,10 @@ if (major < 22 || (major === 22 && minor < 13)) {
   process.exit(1)
 }
 
-const port = Number(args.port ?? process.env.PORT ?? 3700)
-if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  console.error(`Invalid port: ${args.port ?? process.env.PORT}`)
+const rawPort = args.port ?? process.env.PORT ?? '3700'
+const port = /^\d+$/.test(rawPort) ? Number(rawPort) : NaN
+if (!Number.isInteger(port) || port > 65535) {
+  console.error(`Invalid port: ${rawPort}`)
   process.exit(1)
 }
 const host = args.host ?? '127.0.0.1'
