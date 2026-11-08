@@ -37,6 +37,7 @@ export default defineConfig({
   },
   staged: {
     '*': 'vp check --fix',
+    '*.{ts,tsx}': () => 'tsc --noEmit',
   },
   fmt: {
     singleQuote: true,

@@ -1,2 +1,1 @@
-vp staged
-pnpm exec tsc --noEmit
+vp staged --hide-unstaged
