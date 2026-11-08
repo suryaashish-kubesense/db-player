@@ -127,7 +127,7 @@ export function TableView({ connectionId, database, table }: Props) {
   const [actionError, setActionError] = useState<string | null>(null)
   const whereRef = useRef<HTMLInputElement>(null)
 
-  useHotkey('Mod+K', () => whereRef.current?.focus())
+  useHotkey('Mod+Shift+F', () => whereRef.current?.focus())
 
   const params = { connectionId, database, table }
   const rowsOptions = rowsQuery({
@@ -206,7 +206,7 @@ export function TableView({ connectionId, database, table }: Props) {
             inputRef={whereRef}
             mono
             aria-label="Row filter"
-            placeholder="WHERE clause, e.g. id > 10 (Cmd+K)"
+            placeholder="WHERE clause, e.g. id > 10 (Cmd+Shift+F)"
             value={whereText}
             onChange={(e) => {
               setWhereText(e.target.value)
