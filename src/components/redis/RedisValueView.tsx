@@ -158,6 +158,14 @@ function parseJsonDocument(raw: string): string | null {
   }
 }
 
+function TruncationNotice({ bytes }: { bytes: number }) {
+  return (
+    <div {...stylex.props(styles.notice)}>
+      Showing the first {formatBytes(REDIS_VALUE_CAP)} of {formatBytes(bytes)}.
+    </div>
+  )
+}
+
 function StringValue({ value }: { value: Extract<RedisValue, { type: 'string' }> }) {
   const [raw, setRaw] = useState(false)
   const { text: body, binary } = value.value
@@ -175,11 +183,7 @@ function StringValue({ value }: { value: Extract<RedisValue, { type: 'string' }>
           </Button>
         </div>
       ) : null}
-      {value.truncated ? (
-        <div {...stylex.props(styles.notice)}>
-          Showing the first {formatBytes(REDIS_VALUE_CAP)} of {formatBytes(value.bytes)}.
-        </div>
-      ) : null}
+      {value.truncated ? <TruncationNotice bytes={value.bytes} /> : null}
       <pre aria-label="Value" {...stylex.props(styles.pre, binary && styles.hexPre)}>
         {shown}
       </pre>
@@ -238,11 +242,7 @@ function Body({
   if (value.type === 'json') {
     return (
       <div {...stylex.props(styles.body)}>
-        {value.truncated ? (
-          <div {...stylex.props(styles.notice)}>
-            Showing the first {formatBytes(REDIS_VALUE_CAP)} of {formatBytes(value.bytes)}.
-          </div>
-        ) : null}
+        {value.truncated ? <TruncationNotice bytes={value.bytes} /> : null}
         <pre aria-label="Value" {...stylex.props(styles.pre)}>
           {value.text}
         </pre>
@@ -272,7 +272,6 @@ function Body({
 function summary(value: Merged): string {
   switch (value.type) {
     case 'string':
-      return formatBytes(value.bytes)
     case 'json':
       return formatBytes(value.bytes)
     case 'stream':

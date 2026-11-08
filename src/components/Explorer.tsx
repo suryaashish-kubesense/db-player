@@ -10,8 +10,6 @@ import { ExplorerFrame, explorerStyles } from './ExplorerFrame'
 import { RedisExplorer } from './redis/RedisExplorer'
 import { ChevronRight, Database, Table } from './ui/icons'
 
-const styles = explorerStyles
-
 type ActiveTable = { database: string; table: string }
 
 function Tables({
@@ -27,26 +25,29 @@ function Tables({
 }) {
   const actions = useWorkspaceActions()
   const tables = useQuery(tablesQuery(connectionId, database))
-  if (tables.isPending) return <div {...stylex.props(styles.note)}>Loading…</div>
-  if (tables.isError) return <div {...stylex.props(styles.error)}>{errorMessage(tables.error)}</div>
+  if (tables.isPending) return <div {...stylex.props(explorerStyles.note)}>Loading…</div>
+  if (tables.isError)
+    return <div {...stylex.props(explorerStyles.error)}>{errorMessage(tables.error)}</div>
   const needle = filter.toLowerCase()
   const visible = tables.data.filter((t) => t.name.toLowerCase().includes(needle))
   if (visible.length === 0)
-    return <div {...stylex.props(styles.note)}>{needle ? 'No matches' : 'No tables'}</div>
+    return <div {...stylex.props(explorerStyles.note)}>{needle ? 'No matches' : 'No tables'}</div>
   return visible.map((t) => (
     <button
       key={t.name}
       type="button"
       onClick={() => void actions.openTable(connectionId, database, t.name)}
       {...stylex.props(
-        styles.row,
-        styles.tableRow,
-        activeTable?.database === database && activeTable.table === t.name && styles.tableActive,
+        explorerStyles.row,
+        explorerStyles.tableRow,
+        activeTable?.database === database &&
+          activeTable.table === t.name &&
+          explorerStyles.tableActive,
       )}
     >
       <Table />
-      <span {...stylex.props(styles.label)}>{t.name}</span>
-      {t.isView ? <span {...stylex.props(styles.view)}>view</span> : null}
+      <span {...stylex.props(explorerStyles.label)}>{t.name}</span>
+      {t.isView ? <span {...stylex.props(explorerStyles.view)}>view</span> : null}
     </button>
   ))
 }
@@ -102,25 +103,32 @@ function SqlExplorer({
         )
         return (
           <>
-            {databases.isPending ? <div {...stylex.props(styles.note)}>Connecting…</div> : null}
+            {databases.isPending ? (
+              <div {...stylex.props(explorerStyles.note)}>Connecting…</div>
+            ) : null}
             {databases.isError ? (
-              <div {...stylex.props(styles.error)}>{errorMessage(databases.error)}</div>
+              <div {...stylex.props(explorerStyles.error)}>{errorMessage(databases.error)}</div>
             ) : null}
             {visibleDbs.map((db) => (
               <div key={db}>
                 <button
                   type="button"
                   aria-expanded={isOpen(db)}
-                  {...stylex.props(styles.row, styles.dbRow)}
+                  {...stylex.props(explorerStyles.row, explorerStyles.dbRow)}
                   onClick={() => setToggled({ ...toggled, [db]: !isOpen(db) })}
                 >
-                  <span {...stylex.props(styles.chevron, isOpen(db) && styles.chevronOpen)}>
+                  <span
+                    {...stylex.props(
+                      explorerStyles.chevron,
+                      isOpen(db) && explorerStyles.chevronOpen,
+                    )}
+                  >
                     <ChevronRight />
                   </span>
-                  <span {...stylex.props(styles.icon)}>
+                  <span {...stylex.props(explorerStyles.icon)}>
                     <Database />
                   </span>
-                  <span {...stylex.props(styles.label)}>{db}</span>
+                  <span {...stylex.props(explorerStyles.label)}>{db}</span>
                 </button>
                 {isOpen(db) ? (
                   <Tables
