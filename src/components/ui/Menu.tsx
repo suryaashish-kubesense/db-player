@@ -29,12 +29,13 @@ const styles = stylex.create({
   },
   danger: { color: color.danger },
   chevron: { color: color.muted, display: 'flex' },
+  hint: { color: color.muted },
   separator: { height: 1, marginBlock: 4, marginInline: -4, backgroundColor: color.border },
   area: { display: 'contents' },
 })
 
 export type MenuEntry =
-  | { type?: 'item'; label: string; onSelect: () => void; danger?: boolean }
+  | { type?: 'item'; label: string; onSelect: () => void; danger?: boolean; hint?: string }
   | { type: 'submenu'; label: string; entries: MenuEntry[] }
   | { type: 'separator' }
 
@@ -70,6 +71,7 @@ function Entries({ entries, parts }: { entries: MenuEntry[]; parts: Parts }) {
         {...stylex.props(styles.item, entry.danger && styles.danger)}
       >
         {entry.label}
+        {entry.hint ? <span {...stylex.props(styles.hint)}>{entry.hint}</span> : null}
       </parts.Item>
     )
   })

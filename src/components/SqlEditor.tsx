@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import * as stylex from '@stylexjs/stylex'
-import { useRef, useState } from 'react'
+import { useDebouncer } from '@tanstack/react-pacer'
+import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
-import { sqlSchemaQuery } from '~/lib/queries'
-import type { ConnectionSummary, QueryResult } from '~/lib/types'
+import { connectionsQuery, databasesQuery, sqlSchemaQuery } from '~/lib/queries'
+import type { ConnectionSummary, QueryResult, SqlSchemaResult, TabOf } from '~/lib/types'
+import { useWorkspaceActions } from '~/lib/workspace'
 import { runQuery } from '~/server/fns'
 import { color, fontSize, radius, size, space } from '../tokens.stylex'
 import { DataGrid } from './DataGrid'
 import { SqlCodeEditor, type EditorStatus, type SqlCodeEditorHandle } from './SqlCodeEditor'
 import { Button } from './ui/Button'
 import { Play, Refresh } from './ui/icons'
+import { Select } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { Kbd } from './ui/Kbd'
 import { Num } from './ui/Num'
@@ -25,7 +28,7 @@ const styles = stylex.create({
     paddingInline: space.s4,
     flexShrink: 0,
   },
-  title: { fontSize: fontSize.sm, fontWeight: 600 },
+  picker: { width: 220 },
   run: { display: 'flex', alignItems: 'center', gap: space.s2 },
   editor: { paddingInline: space.s3, paddingBottom: space.s3, flexShrink: 0, height: 188 },
   resultsHeader: {
@@ -100,11 +103,51 @@ function Summary({ result }: { result: QueryResult }) {
   )
 }
 
-export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
+const DRAFT_SAVE_MS = 500
+const NO_DATABASE = ''
+
+export function SqlEditor({ tab }: { tab: TabOf<'sql'> }) {
+  const connection = useQuery(connectionsQuery()).data?.find(
+    (c) => c.id === tab.target.connectionId,
+  )
+  return connection ? <SqlTab tab={tab} connection={connection} /> : null
+}
+
+function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: ConnectionSummary }) {
   const connectionId = connection.id
+  const { database } = tab.target
   const qc = useQueryClient()
+  const actions = useWorkspaceActions()
   const schema = useQuery(sqlSchemaQuery(connectionId))
-  const [status, setStatus] = useState<EditorStatus>({ empty: true, hasSelection: false })
+  const databases = useQuery(databasesQuery(connectionId))
+  const completion: SqlSchemaResult | undefined = schema.data && {
+    ...schema.data,
+    defaultDatabase: database ?? schema.data.defaultDatabase,
+  }
+  const current = database ?? connection.database ?? NO_DATABASE
+  const databaseOptions = [
+    ...new Set([...(current === NO_DATABASE ? [] : [current]), ...(databases.data ?? [])]),
+  ].map((d) => ({ value: d, label: d }))
+  if (current === NO_DATABASE) databaseOptions.unshift({ value: NO_DATABASE, label: 'No database' })
+  const saveDraft = useDebouncer((sql: string) => void actions.saveDraft(tab.id, sql), {
+    wait: DRAFT_SAVE_MS,
+    onUnmount: (debouncer) => debouncer.flush(),
+  })
+
+  useEffect(() => {
+    const flush = () => saveDraft.flush()
+    document.addEventListener('visibilitychange', flush)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', flush)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [saveDraft])
+
+  const [status, setStatus] = useState<EditorStatus>({
+    empty: tab.sql.length === 0,
+    hasSelection: false,
+  })
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const editor = useRef<SqlCodeEditorHandle>(null)
 
@@ -124,7 +167,7 @@ export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
 
   const execute = () => {
     const text = editor.current?.runnableText().trim() ?? ''
-    if (text && !run.isPending) run.mutate({ data: { connectionId, sql: text } })
+    if (text && !run.isPending) run.mutate({ data: { connectionId, database, sql: text } })
   }
 
   useHotkey('Mod+Enter', execute, { ignoreDefaultPrevented: true })
@@ -134,7 +177,14 @@ export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
   return (
     <div {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.header)}>
-        <span {...stylex.props(styles.title)}>SQL editor</span>
+        <div {...stylex.props(styles.picker)}>
+          <Select
+            ariaLabel="Database"
+            value={current}
+            options={databaseOptions}
+            onValueChange={(next) => void actions.setDatabase(tab.id, next || null)}
+          />
+        </div>
         <div {...stylex.props(styles.run)}>
           <Tooltip label="Refresh schema for autocomplete">
             <Button
@@ -157,7 +207,9 @@ export function SqlEditor({ connection }: { connection: ConnectionSummary }) {
         <SqlCodeEditor
           ref={editor}
           kind={connection.kind}
-          schema={schema.data}
+          schema={completion}
+          initialDoc={tab.sql}
+          onDocChange={saveDraft.maybeExecute}
           onStatus={setStatus}
           onRun={execute}
         />

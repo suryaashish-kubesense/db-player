@@ -64,8 +64,10 @@ async function offers(page, editor, text, expected) {
 
 async function runCount(page, action) {
   let posts = 0
+  // runQuery is the only POST that carries both a connection and SQL; draft saves carry a tab id.
   const onReq = (r) => {
-    if (r.method() === 'POST' && r.url().includes('_serverFn')) posts++
+    const body = r.postData() ?? ''
+    if (r.method() === 'POST' && body.includes('"connectionId"') && body.includes('"sql"')) posts++
   }
   page.on('request', onReq)
   await action()

@@ -102,3 +102,46 @@ export type SelectOptions = {
 export type RowPage = { result: QueryResult; total: number }
 
 export type RowValues = Record<string, unknown>
+
+export type TabId = string & { readonly __brand: 'TabId' }
+
+export type SqlTarget = {
+  kind: 'sql'
+  connectionId: string
+  /** `null` runs against the connection's default database. */
+  database: string | null
+  /** Per-connection number behind the "SQL n" title; stays put when other tabs close. */
+  serial: number
+}
+export type TableTarget = { kind: 'table'; connectionId: string; database: string; table: string }
+export type TabTarget = SqlTarget | TableTarget
+/** What a caller asks to open; the server assigns the SQL serial. */
+export type NewTabTarget = Omit<SqlTarget, 'serial'> | TableTarget
+
+export type Tab = {
+  id: TabId
+  target: TabTarget
+  /** Saved editor draft, `''` for table tabs. */
+  sql: string
+  position: number
+}
+export type TabOf<K extends TabTarget['kind']> = Tab & { target: Extract<TabTarget, { kind: K }> }
+
+/** `revision` only ever grows on the server, so the newer of two snapshots is the one with the higher number. */
+export type Workspace = { tabs: Tab[]; activeTabId: TabId | null; revision: number }
+
+export const tabIdSchema = z.custom<TabId>((v) => typeof v === 'string' && v.length > 0)
+
+export const newTabTargetSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('sql'),
+    connectionId: z.string().min(1),
+    database: z.string().min(1).nullable(),
+  }),
+  z.object({
+    kind: z.literal('table'),
+    connectionId: z.string().min(1),
+    database: z.string().min(1),
+    table: z.string().min(1),
+  }),
+])

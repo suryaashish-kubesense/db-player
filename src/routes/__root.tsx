@@ -1,13 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
 import * as stylex from '@stylexjs/stylex'
 import { useEffect } from 'react'
 import { Sidebar } from '~/components/Sidebar'
 import { TopBar } from '~/components/TopBar'
+import { Workbench } from '~/components/Workbench'
 import { TooltipProvider } from '~/components/ui/Tooltip'
 import { LayoutProvider, getLayout } from '~/lib/layout'
 import { TopProgress } from '~/components/TopProgress'
-import { connectionsQuery, foldersQuery } from '~/lib/queries'
+import { connectionsQuery, foldersQuery, workspaceQuery } from '~/lib/queries'
 import { getTheme } from '~/lib/theme'
 import appCss from '../styles.css?url'
 import { color, darkTheme, font, lightTheme } from '../tokens.stylex'
@@ -30,6 +31,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       getLayout(),
       context.queryClient.ensureQueryData(foldersQuery()),
       context.queryClient.ensureQueryData(connectionsQuery()),
+      context.queryClient.ensureQueryData(workspaceQuery()),
     ])
     return { theme, layout }
   },
@@ -40,7 +42,6 @@ const styles = stylex.create({
   body: { fontFamily: font.sans, backgroundColor: color.bg, color: color.text },
   shell: { display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' },
   content: { flex: 1, minHeight: 0, display: 'flex' },
-  main: { flex: 1, minWidth: 0, display: 'flex', height: '100%' },
 })
 
 function RootComponent() {
@@ -65,9 +66,7 @@ function RootComponent() {
               <TopBar />
               <div {...stylex.props(styles.content)}>
                 <Sidebar />
-                <main {...stylex.props(styles.main)}>
-                  <Outlet />
-                </main>
+                <Workbench />
               </div>
             </div>
           </TooltipProvider>

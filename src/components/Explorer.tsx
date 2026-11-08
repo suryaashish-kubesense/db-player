@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
+import { useWorkspaceActions } from '~/lib/workspace'
 import { errorMessage } from '~/lib/format'
 import { EXPLORER_DEFAULT, WIDTH_MAX, WIDTH_MIN, useLayout } from '~/lib/layout'
 import { databasesQuery, tablesQuery } from '~/lib/queries'
@@ -12,6 +12,7 @@ import { color, duration, ease, fontSize, media, radius, size, space } from '../
 import { Button } from './ui/Button'
 import { ChevronRight, Database, Refresh, Table, Terminal } from './ui/icons'
 import { Input } from './ui/Input'
+import { Kbd } from './ui/Kbd'
 import { ResizeHandle } from './ui/ResizeHandle'
 import { Tooltip } from './ui/Tooltip'
 
@@ -70,7 +71,6 @@ const styles = stylex.create({
     outline: { default: 'none', ':focus-visible': `1px solid ${color.primary}` },
     outlineOffset: -1,
   },
-  active: { backgroundColor: color.active },
   tree: { flex: 1, overflowY: 'auto', paddingInline: space.s2, paddingBottom: space.s3 },
   dbRow: { fontWeight: 500 },
   tableRow: { paddingLeft: 26, color: color.muted },
@@ -103,16 +103,20 @@ const styles = stylex.create({
   },
 })
 
+type ActiveTable = { database: string; table: string }
+
 function Tables({
   connectionId,
   database,
   filter,
+  activeTable,
 }: {
   connectionId: string
   database: string
   filter: string
+  activeTable: ActiveTable | null
 }) {
-  const params = useParams({ strict: false })
+  const actions = useWorkspaceActions()
   const tables = useQuery(tablesQuery(connectionId, database))
   if (tables.isPending) return <div {...stylex.props(styles.note)}>Loading…</div>
   if (tables.isError) return <div {...stylex.props(styles.error)}>{errorMessage(tables.error)}</div>
@@ -121,25 +125,31 @@ function Tables({
   if (visible.length === 0)
     return <div {...stylex.props(styles.note)}>{needle ? 'No matches' : 'No tables'}</div>
   return visible.map((t) => (
-    <Link
+    <button
       key={t.name}
-      to="/c/$connectionId/$database/$table"
-      params={{ connectionId, database, table: t.name }}
+      type="button"
+      onClick={() => void actions.openTable(connectionId, database, t.name)}
       {...stylex.props(
         styles.row,
         styles.tableRow,
-        params.database === database && params.table === t.name && styles.tableActive,
+        activeTable?.database === database && activeTable.table === t.name && styles.tableActive,
       )}
     >
       <Table />
       <span {...stylex.props(styles.label)}>{t.name}</span>
       {t.isView ? <span {...stylex.props(styles.view)}>view</span> : null}
-    </Link>
+    </button>
   ))
 }
 
-export function Explorer({ connection }: { connection: ConnectionSummary }) {
-  const params = useParams({ strict: false })
+export function Explorer({
+  connection,
+  activeTable,
+}: {
+  connection: ConnectionSummary
+  activeTable: ActiveTable | null
+}) {
+  const actions = useWorkspaceActions()
   const qc = useQueryClient()
   const { layout, update } = useLayout()
   const databases = useQuery(databasesQuery(connection.id))
@@ -151,7 +161,7 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
   useHotkey('Mod+K', () => filterRef.current?.focus())
 
   const isOpen = (db: string) =>
-    toggled[db] ?? (db === params.database || db === connection.database)
+    toggled[db] ?? (db === activeTable?.database || db === connection.database)
   const needle = filter.toLowerCase()
   const visibleDbs = (databases.data ?? []).filter(
     (db) => isOpen(db) || db.toLowerCase().includes(needle),
@@ -189,17 +199,17 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
         />
       </div>
       <div {...stylex.props(styles.nav)}>
-        <Link
-          to="/c/$connectionId/sql"
-          params={{ connectionId: connection.id }}
+        <button
+          type="button"
+          onClick={() => void actions.openSql(connection.id)}
           {...stylex.props(styles.row)}
-          activeProps={stylex.props(styles.row, styles.active)}
         >
           <span {...stylex.props(styles.icon)}>
             <Terminal />
           </span>
           <span {...stylex.props(styles.label)}>SQL editor</span>
-        </Link>
+          <Kbd>⌥T</Kbd>
+        </button>
       </div>
       <div {...stylex.props(styles.tree)}>
         {databases.isPending ? <div {...stylex.props(styles.note)}>Connecting…</div> : null}
@@ -223,7 +233,12 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
               <span {...stylex.props(styles.label)}>{db}</span>
             </button>
             {isOpen(db) ? (
-              <Tables connectionId={connection.id} database={db} filter={filter} />
+              <Tables
+                connectionId={connection.id}
+                database={db}
+                filter={filter}
+                activeTable={activeTable}
+              />
             ) : null}
           </div>
         ))}

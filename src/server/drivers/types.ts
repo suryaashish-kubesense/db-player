@@ -18,7 +18,12 @@ export interface Driver {
   describeTable(conn: Connection, ref: TableRef): Promise<TableSchema>
   /** Every table's columns in one round trip, minus system databases unless one is the default. */
   sqlSchema(conn: Connection): Promise<SqlSchemaResult>
-  query(conn: Connection, sql: string, opts: { limit: number }): Promise<QueryResult>
+  /** `database: null` runs in the connection's default database. */
+  query(
+    conn: Connection,
+    sql: string,
+    opts: { database: string | null; limit: number },
+  ): Promise<QueryResult>
   selectRows(conn: Connection, ref: TableRef, opts: SelectOptions): Promise<RowPage>
   /** `key` holds the key-column values identifying the row; `changes` the new values. */
   updateRow(conn: Connection, ref: TableRef, key: RowValues, changes: RowValues): Promise<void>

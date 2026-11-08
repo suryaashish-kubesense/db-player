@@ -109,3 +109,8 @@ export const FolderPlus = (p: IconProps) => (
     <path d="M8 7v3M6.5 8.5h3" />
   </Icon>
 )
+export const Close = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m4 4 8 8M12 4l-8 8" />
+  </Icon>
+)

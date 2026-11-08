@@ -1,6 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { connectionInputSchema, folderInputSchema, type Connection } from '~/lib/types'
+import {
+  connectionInputSchema,
+  folderInputSchema,
+  newTabTargetSchema,
+  tabIdSchema,
+  type Connection,
+} from '~/lib/types'
 import { drivers } from './drivers'
 import * as store from './store'
 
@@ -58,8 +64,9 @@ export const moveConnection = createServerFn({ method: 'POST' })
 export const deleteConnection = createServerFn({ method: 'POST' })
   .validator(id)
   .handler(async ({ data }) => {
-    store.deleteConnection(data.id)
+    const workspace = store.deleteConnection(data.id)
     await disposeEverywhere(data.id)
+    return workspace
   })
 
 export const testConnection = createServerFn({ method: 'POST' })
@@ -164,12 +171,55 @@ export const deleteRows = createServerFn({ method: 'POST' })
   })
 
 export const runQuery = createServerFn({ method: 'POST' })
-  .validator(z.object({ connectionId: z.string(), sql: z.string().min(1) }))
+  .validator(
+    z.object({
+      connectionId: z.string(),
+      database: z.string().min(1).nullable(),
+      sql: z.string().min(1),
+    }),
+  )
   .handler(async ({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     try {
-      return { ok: true as const, result: await driver.query(conn, data.sql, { limit: 1000 }) }
+      return {
+        ok: true as const,
+        result: await driver.query(conn, data.sql, { database: data.database, limit: 1000 }),
+      }
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
     }
   })
+
+export const getWorkspace = createServerFn({ method: 'GET' }).handler(() => store.getWorkspace())
+
+export const openTab = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      target: newTabTargetSchema,
+      sql: z.string().optional(),
+      after: tabIdSchema.optional(),
+    }),
+  )
+  .handler(({ data }) =>
+    store.openTab(data.target, { sql: data.sql ?? '', after: data.after ?? null }),
+  )
+
+export const closeTabs = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids: z.array(tabIdSchema).min(1), prefer: tabIdSchema.optional() }))
+  .handler(({ data }) => store.closeTabs(data.ids, data.prefer))
+
+export const reorderTabs = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids: z.array(tabIdSchema) }))
+  .handler(({ data }) => store.reorderTabs(data.ids))
+
+export const setActiveTab = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: tabIdSchema }))
+  .handler(({ data }) => store.setActiveTab(data.id))
+
+export const updateTabDraft = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: tabIdSchema, sql: z.string() }))
+  .handler(({ data }) => store.updateTabDraft(data.id, data.sql))
+
+export const setTabDatabase = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: tabIdSchema, database: z.string().min(1).nullable() }))
+  .handler(({ data }) => store.setTabDatabase(data.id, data.database))

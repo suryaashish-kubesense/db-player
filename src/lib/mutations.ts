@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { workspaceQuery } from './queries'
 import {
   createConnection,
   createFolder,
@@ -29,14 +30,19 @@ export function useSidebarMutations() {
         await qc.invalidateQueries({ queryKey: ['databases', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['tables', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['sqlSchema', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['schema', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['rows', vars.data.id] })
       },
     }),
     moveConnection: useMutation({ mutationFn: moveConnection, onSuccess: refresh }),
     deleteConnection: useMutation({
       mutationFn: deleteConnection,
-      onSuccess: async (_d, vars) => {
+      onSuccess: async (_workspace, vars) => {
         qc.removeQueries({ queryKey: ['databases', vars.data.id] })
-        await refresh()
+        await Promise.all([
+          refresh(),
+          qc.invalidateQueries({ queryKey: workspaceQuery().queryKey }),
+        ])
       },
     }),
     testConnection: useMutation({ mutationFn: testConnection }),

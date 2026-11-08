@@ -1,19 +1,15 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { EmptyState } from '~/components/EmptyState'
-import { TableView } from '~/components/TableView'
-import { errorMessage } from '~/lib/format'
-import { schemaQuery } from '~/lib/queries'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { workspaceQuery } from '~/lib/queries'
+import { openTab } from '~/server/fns'
 
+/** Old table URLs open or focus the table's tab. */
 export const Route = createFileRoute('/c/$connectionId/$database/$table')({
-  loader: ({ context, params }) =>
-    context.queryClient.ensureQueryData(
-      schemaQuery(params.connectionId, params.database, params.table),
-    ),
-  errorComponent: ({ error }) => (
-    <EmptyState title="Could not open table" hint={errorMessage(error)} danger />
-  ),
-  component: () => {
-    const p = Route.useParams()
-    return <TableView key={`${p.connectionId}/${p.database}/${p.table}`} {...p} />
+  beforeLoad: async ({ context, params, preload }) => {
+    if (preload) return
+    const { workspace, tabId } = await openTab({
+      data: { target: { kind: 'table', ...params } },
+    })
+    context.queryClient.setQueryData(workspaceQuery().queryKey, workspace)
+    throw redirect({ to: '/t/$tabId', params: { tabId }, replace: true })
   },
 })

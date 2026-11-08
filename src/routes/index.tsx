@@ -1,13 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ConnectionDialog } from '~/components/ConnectionDialog'
 import { EmptyState } from '~/components/EmptyState'
 import { Button } from '~/components/ui/Button'
 import { Database, Plus } from '~/components/ui/icons'
-import { foldersQuery } from '~/lib/queries'
+import { foldersQuery, workspaceQuery } from '~/lib/queries'
 
-export const Route = createFileRoute('/')({ component: Home })
+export const Route = createFileRoute('/')({
+  beforeLoad: async ({ context }) => {
+    const { activeTabId } = await context.queryClient.ensureQueryData(workspaceQuery())
+    if (activeTabId) throw redirect({ to: '/t/$tabId', params: { tabId: activeTabId } })
+  },
+  component: Home,
+})
 
 function Home() {
   const folders = useQuery(foldersQuery())
