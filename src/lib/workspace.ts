@@ -57,6 +57,8 @@ export function useWorkspaceActions() {
     activate: (tabId: TabId) => navigate({ to: '/t/$tabId', params: { tabId } }),
     openTable: (connectionId: string, database: string, table: string) =>
       open({ kind: 'table', connectionId, database, table }),
+    openRedisKeys: (connectionId: string, database: number) =>
+      open({ kind: 'redis-keys', connectionId, database }),
     openSql: (connectionId: string) => open({ kind: 'sql', connectionId, database: null }),
     duplicate: (tab: TabOf<'sql'>) =>
       open(

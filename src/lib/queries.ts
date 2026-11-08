@@ -1,16 +1,25 @@
-import { queryOptions, replaceEqualDeep } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  replaceEqualDeep,
+  type QueryClient,
+} from '@tanstack/react-query'
 import {
   getConnections,
   getDatabases,
   getFolders,
   getMcpToken,
+  getRedisCommandNames,
+  getRedisDatabases,
+  getRedisKeys,
+  getRedisValue,
   getRows,
   getSqlSchema,
   getTableSchema,
   getTables,
   getWorkspace,
 } from '~/server/fns'
-import type { OrderBy, Workspace } from './types'
+import { isRedisKind, type OrderBy, type Workspace } from './types'
 
 export const foldersQuery = () =>
   queryOptions({ queryKey: ['folders'], queryFn: () => getFolders(), staleTime: Infinity })
@@ -95,6 +104,55 @@ export const mcpTokenQuery = () =>
   queryOptions({
     queryKey: ['mcp-token'],
     queryFn: () => getMcpToken(),
+    staleTime: Infinity,
+    retry: false,
+  })
+
+export const redisDatabasesQuery = (connectionId: string) =>
+  queryOptions({
+    queryKey: ['redisDatabases', connectionId],
+    queryFn: () => getRedisDatabases({ data: { connectionId } }),
+    retry: false,
+    ...TAB_DATA,
+  })
+
+/** Warms the db list a connection's Explorer shows, whichever kind of connection it is. */
+export async function prefetchCatalog(qc: QueryClient, connectionId: string): Promise<void> {
+  const connection = (await qc.ensureQueryData(connectionsQuery())).find(
+    (c) => c.id === connectionId,
+  )
+  if (!connection) return
+  await (isRedisKind(connection.kind)
+    ? qc.prefetchQuery(redisDatabasesQuery(connectionId))
+    : qc.prefetchQuery(databasesQuery(connectionId)))
+}
+
+export const redisKeysQuery = (connectionId: string, database: number, pattern: string) =>
+  infiniteQueryOptions({
+    queryKey: ['redisKeys', connectionId, database, pattern],
+    queryFn: ({ pageParam }) =>
+      getRedisKeys({ data: { connectionId, database, pattern, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.cursor,
+    retry: false,
+    ...TAB_DATA,
+  })
+
+export const redisValueQuery = (connectionId: string, database: number, key: string) =>
+  infiniteQueryOptions({
+    queryKey: ['redisValue', connectionId, database, key],
+    queryFn: ({ pageParam }) =>
+      getRedisValue({ data: { connectionId, database, key, cursor: pageParam } }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => ('next' in last ? last.next : null),
+    retry: false,
+    ...TAB_DATA,
+  })
+
+export const redisCommandNamesQuery = (connectionId: string) =>
+  queryOptions({
+    queryKey: ['redisCommandNames', connectionId],
+    queryFn: () => getRedisCommandNames({ data: { connectionId } }),
     staleTime: Infinity,
     retry: false,
   })

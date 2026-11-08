@@ -24,6 +24,7 @@ import { Select } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { Kbd } from './ui/Kbd'
 import { Num } from './ui/Num'
+import { RedisConsole } from './redis/RedisConsole'
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -118,7 +119,9 @@ export function SqlEditor({ tab }: { tab: TabOf<'sql'> }) {
     (c) => c.id === tab.target.connectionId,
   )
   if (!connection) return null
-  return isRedisKind(connection.kind) ? null : (
+  return isRedisKind(connection.kind) ? (
+    <RedisConsole tab={tab} connection={connection} />
+  ) : (
     <SqlTab tab={tab} connection={connection} kind={connection.kind} />
   )
 }

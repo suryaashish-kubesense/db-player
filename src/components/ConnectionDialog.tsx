@@ -1,4 +1,4 @@
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { errorMessage } from '~/lib/format'
@@ -11,6 +11,7 @@ import {
   type ConnectionSummary,
   type DbKind,
   type Folder,
+  isRedisKind,
 } from '~/lib/types'
 import { color, font } from '../tokens.stylex'
 import { Button } from './ui/Button'
@@ -79,6 +80,8 @@ export function ConnectionDialog({
     },
   })
 
+  const redis = isRedisKind(useStore(form.store, (s) => s.values.kind))
+
   const runTest = async () => {
     setTest({ ok: true, message: 'Testing...' })
     try {
@@ -134,6 +137,10 @@ export function ConnectionDialog({
                     if (form.getFieldValue('port') === previousDefault) {
                       form.setFieldValue('port', DB_KIND_INFO[kind].defaultPort)
                     }
+                    const database = form.getFieldValue('database')
+                    if (isRedisKind(kind) && !database) form.setFieldValue('database', '0')
+                    if (!isRedisKind(kind) && database !== null && /^\d*$/.test(database))
+                      form.setFieldValue('database', null)
                   }}
                 />
               </Field>
@@ -186,7 +193,7 @@ export function ConnectionDialog({
         <div {...stylex.props(styles.pair)}>
           <form.Field name="user">
             {(f) => (
-              <Field label="User" error={err(f.state.meta)}>
+              <Field label={redis ? 'Username (optional)' : 'User'} error={err(f.state.meta)}>
                 <Input
                   name="user"
                   value={f.state.value}
@@ -214,12 +221,22 @@ export function ConnectionDialog({
         </div>
         <form.Field name="database">
           {(f) => (
-            <Field label="Default database (optional)">
+            <Field
+              label={redis ? 'Database index' : 'Default database (optional)'}
+              error={err(f.state.meta)}
+            >
               <Input
                 name="database"
+                mono={redis}
+                inputMode={redis ? 'numeric' : undefined}
+                placeholder={redis ? '0' : ''}
                 value={f.state.value ?? ''}
                 onBlur={f.handleBlur}
-                onChange={(e) => f.handleChange(e.target.value || null)}
+                onChange={(e) =>
+                  f.handleChange(
+                    (redis ? e.target.value.replace(/\D/g, '') : e.target.value) || null,
+                  )
+                }
               />
             </Field>
           )}

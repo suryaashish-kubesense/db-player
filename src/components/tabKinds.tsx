@@ -1,8 +1,16 @@
 import type { ReactNode } from 'react'
-import type { ConnectionSummary, Tab, TabOf, TabTarget } from '~/lib/types'
+import { redisDbLabel } from '~/lib/redis'
+import {
+  isRedisKind,
+  type ConnectionSummary,
+  type Tab,
+  type TabOf,
+  type TabTarget,
+} from '~/lib/types'
+import { RedisKeysView } from './redis/RedisKeysView'
 import { SqlEditor } from './SqlEditor'
 import { TableView } from './TableView'
-import { Table, Terminal, type IconProps } from './ui/icons'
+import { Database, Table, Terminal, type IconProps } from './ui/icons'
 
 export type TabContext = { connection: ConnectionSummary | undefined }
 
@@ -30,11 +38,26 @@ export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
       />
     ),
   },
+  'redis-keys': {
+    icon: Database,
+    title: (tab) => redisDbLabel(tab.target.database),
+    detail: (tab, { connection }) =>
+      `${connection?.name ?? 'Deleted connection'} / ${redisDbLabel(tab.target.database)} keys`,
+    duplicable: false,
+    render: (tab) => (
+      <RedisKeysView connectionId={tab.target.connectionId} database={tab.target.database} />
+    ),
+  },
   sql: {
     icon: Terminal,
-    title: (tab) => `SQL ${tab.target.serial}`,
+    title: (tab, { connection }) =>
+      `${connection && isRedisKind(connection.kind) ? 'Console' : 'SQL'} ${tab.target.serial}`,
     detail: (tab, { connection }) =>
-      `${connection?.name ?? 'Deleted connection'} / ${tab.target.database ?? connection?.database ?? 'default database'}`,
+      `${connection?.name ?? 'Deleted connection'} / ${
+        connection && isRedisKind(connection.kind)
+          ? redisDbLabel(Number(tab.target.database ?? connection.database ?? 0))
+          : (tab.target.database ?? connection?.database ?? 'default database')
+      }`,
     duplicable: true,
     render: (tab) => <SqlEditor tab={tab} />,
   },

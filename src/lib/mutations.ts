@@ -28,6 +28,9 @@ export function useSidebarMutations() {
       onSuccess: async (_d, vars) => {
         await refresh()
         await qc.invalidateQueries({ queryKey: ['databases', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['redisDatabases', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['redisKeys', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['redisValue', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['tables', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['sqlSchema', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['schema', vars.data.id] })
@@ -39,6 +42,9 @@ export function useSidebarMutations() {
       mutationFn: deleteConnection,
       onSuccess: async (_workspace, vars) => {
         qc.removeQueries({ queryKey: ['databases', vars.data.id] })
+        qc.removeQueries({ queryKey: ['redisDatabases', vars.data.id] })
+        qc.removeQueries({ queryKey: ['redisKeys', vars.data.id] })
+        qc.removeQueries({ queryKey: ['redisValue', vars.data.id] })
         await Promise.all([
           refresh(),
           qc.invalidateQueries({ queryKey: workspaceQuery().queryKey }),

@@ -143,9 +143,11 @@ export type SqlTarget = {
   serial: number
 }
 export type TableTarget = { kind: 'table'; connectionId: string; database: string; table: string }
-export type TabTarget = SqlTarget | TableTarget
+/** One tab per Redis database: its key browser. The console is an `SqlTarget` on a Redis connection. */
+export type RedisKeysTarget = { kind: 'redis-keys'; connectionId: string; database: number }
+export type TabTarget = SqlTarget | TableTarget | RedisKeysTarget
 /** What a caller asks to open; the server assigns the SQL serial. */
-export type NewTabTarget = Omit<SqlTarget, 'serial'> | TableTarget
+export type NewTabTarget = Omit<SqlTarget, 'serial'> | TableTarget | RedisKeysTarget
 
 export type Tab = {
   id: TabId
@@ -172,5 +174,10 @@ export const newTabTargetSchema = z.discriminatedUnion('kind', [
     connectionId: z.string().min(1),
     database: z.string().min(1),
     table: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal('redis-keys'),
+    connectionId: z.string().min(1),
+    database: z.number().int().min(0).max(REDIS_MAX_DB_INDEX),
   }),
 ])
