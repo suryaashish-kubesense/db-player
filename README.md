@@ -2,7 +2,7 @@
 
 # db-player
 
-Browse and edit MySQL and ClickHouse databases locally.
+Browse and edit MySQL and ClickHouse databases locally, and browse Redis keys and run Redis commands.
 
 ## Run it
 
@@ -41,6 +41,15 @@ Tables and SQL editors open in tabs, each bound to its own connection, so severa
 
 A SQL tab has its own database picker; its queries and autocomplete use that database.
 
+## Redis
+
+A Redis connection takes a host, a port (6379), an optional ACL username, a password, TLS and a default database index. It is standalone Redis only (no cluster or sentinel). Redis Stack's JSON type shows too.
+
+- The Explorer lists the databases that hold keys, as `db0 · 1,234 keys`, plus the default one. "Open db" opens any other index.
+- A database opens a key browser tab. It scans with `SCAN` (never `KEYS`) in pages of 200, filtered by a glob pattern, and shows each key's type and TTL. Selecting a key shows its value: strings (JSON pretty-printed, binary as a hex dump), hashes, lists, sets, sorted sets, streams and JSON documents, in pages of 200. Strings and JSON documents over 256 KB are cut with a note. Keys and values that are not UTF-8 are shown escaped or as hex.
+- The Console tab (`Alt+T`) runs one command at a time, parsed like redis-cli (quotes, `\xHH` escapes) with command-name completion, and prints the reply the way redis-cli does. It can write, like the SQL editor. It refuses `SELECT`, `MULTI`, subscriptions and blocking commands, because every tab shares one connection per database; pick the database in the tab.
+- There are no edit buttons for keys. Use the console to change data.
+
 ## Connect an agent (MCP)
 
 db-player serves its saved connections to AI agents over MCP at `<origin>/mcp` (Streamable HTTP). Open Settings, copy the command under "Agent access (MCP)" and run it, for example:
@@ -54,6 +63,18 @@ Every request needs `Authorization: Bearer <token>`, localhost included. The tok
 Two tools:
 
 - `list_connections` returns each connection's id, name, kind, folder and default database. Hosts, ports, users and passwords are never returned.
-- `run_query` takes `connection` (id or exact name), optional `database` and `sql`. It returns column names and types, then up to 200 rows as tab-separated text, with a note when more rows exist. Cells over 500 characters are cut.
+- `run_query` takes `connection` (id or exact name), optional `database` and `sql`. It returns column names and types, then up to 200 rows as tab-separated text, with a note when more rows exist. Cells over 500 characters are cut. For a Redis connection, `sql` is one Redis command and `database` is the db index.
 
 MCP is read-only. A query must be one statement starting with SELECT, WITH, SHOW, DESCRIBE, DESC or EXPLAIN, and the database enforces it as well: ClickHouse runs it with `readonly = 2`, and MySQL runs it in a read-only session and transaction that is always rolled back. The pre-check also rejects `INTO OUTFILE/DUMPFILE`, `SET` and executable comments. The database layer does not stop everything the pre-check does, for example MySQL still lets a `FILE`-privileged user write files, so point production connections at a database user with read-only grants (`SELECT` only, no `FILE`, no `SUPER`). The editor and table view in the app can still write; only MCP is restricted.
+
+### Redis over MCP
+
+Redis has no read-only session, so the only guard is a read-only allowlist in `src/server/redisReadonly.ts`, applied after the command is parsed (so quoting, case and leading spaces change nothing). It allows reads such as `GET`, `MGET`, `HGETALL`, `LRANGE`, `SMEMBERS`, `ZRANGE`, `XRANGE`, `XREAD` without `BLOCK`, `SCAN`, `TYPE`, `TTL`, `INFO`, `DBSIZE`, `JSON.GET`, `SORT_RO`, `CONFIG GET` (not the password settings) and `OBJECT ENCODING`. It refuses everything else, including `KEYS` (use `SCAN`), `SELECT`, `MULTI`/`EXEC`, scripts (`EVAL`, `EVAL_RO`, `FCALL`), `DUMP`, `SORT` (it can `STORE`), `PFCOUNT` (it can rewrite the sketch), `CLIENT`, blocking and pub/sub commands, and every write. One command per call.
+
+An allowlist is a static list, and Redis modules and new commands change over time. For production, point the connection at an ACL user that cannot write. Plain `+@read -@write` is not enough, because db-player also needs `SELECT`, `INFO` and `CONFIG GET databases` to connect and list databases, and module commands such as `JSON.GET` are in no category:
+
+```
+ACL SETUSER db-player on >a-long-password ~* &* +@read +@connection +info +config|get +json.get -@write
+```
+
+With that user, Redis itself answers `NOPERM` to any write, so a gap in the allowlist cannot become one. This rule set was run against the key browser and console (every value type and the command list) and refuses `SET`.
