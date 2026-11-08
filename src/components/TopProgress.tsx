@@ -33,7 +33,7 @@ const styles = stylex.create({
   bar: {
     width: '30%',
     height: '100%',
-    backgroundColor: color.borderLight,
+    backgroundColor: color.primary,
     animationName: slide,
     animationDuration: '1.1s',
     animationTimingFunction: 'ease-in-out',

@@ -20,13 +20,13 @@ const styles = stylex.create({
     cursor: 'pointer',
     whiteSpace: 'nowrap',
     userSelect: 'none',
-    outline: { default: 'none', ':focus-visible': `1px solid ${color.borderLight}` },
+    outline: { default: 'none', ':focus-visible': `1px solid ${color.primary}` },
     opacity: { default: 1, ':disabled': 0.45 },
   },
   primary: {
-    backgroundColor: { default: color.bg, ':hover:not(:disabled)': color.active },
-    borderColor: color.borderLight,
-    color: '#fff',
+    backgroundColor: { default: color.primary, ':hover:not(:disabled)': color.primaryHover },
+    borderColor: color.primary,
+    color: color.onPrimary,
   },
   secondary: {
     backgroundColor: { default: color.raised, ':hover:not(:disabled)': color.active },

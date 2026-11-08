@@ -15,8 +15,8 @@ const styles = stylex.create({
     borderRadius: radius.sm,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: color.borderLight,
-    color: '#fff',
+    borderColor: color.primary,
+    color: color.primary,
     cursor: 'pointer',
   },
 })

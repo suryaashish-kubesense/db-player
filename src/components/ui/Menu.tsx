@@ -14,7 +14,7 @@ const styles = stylex.create({
     borderWidth: 1,
     borderStyle: 'solid',
     borderColor: color.borderStrong,
-    boxShadow: '0 12px 32px rgba(0,0,0,0.7)',
+    boxShadow: `0 12px 32px ${color.shadow}`,
   },
   item: {
     display: 'flex',

@@ -5,8 +5,9 @@ import { useEffect } from 'react'
 import { Sidebar } from '~/components/Sidebar'
 import { TopProgress } from '~/components/TopProgress'
 import { connectionsQuery, foldersQuery } from '~/lib/queries'
+import { getTheme } from '~/lib/theme'
 import appCss from '../styles.css?url'
-import { color, font } from '../tokens.stylex'
+import { color, darkTheme, font, lightTheme } from '../tokens.stylex'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
@@ -21,10 +22,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
   }),
   loader: async ({ context }) => {
-    await Promise.all([
+    const [theme] = await Promise.all([
+      getTheme(),
       context.queryClient.ensureQueryData(foldersQuery()),
       context.queryClient.ensureQueryData(connectionsQuery()),
     ])
+    return { theme }
   },
   component: RootComponent,
 })
@@ -36,11 +39,16 @@ const styles = stylex.create({
 })
 
 function RootComponent() {
+  const { theme } = Route.useLoaderData()
   useEffect(() => {
     if (import.meta.env.DEV) void import('virtual:stylex:runtime')
   }, [])
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      data-theme={theme === 'system' ? undefined : theme}
+      {...stylex.props(theme === 'light' && lightTheme, theme === 'dark' && darkTheme)}
+    >
       <head>
         <HeadContent />
       </head>

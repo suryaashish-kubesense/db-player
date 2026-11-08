@@ -22,7 +22,7 @@ const styles = stylex.create({
     borderWidth: 0,
     borderBottomWidth: 2,
     borderBottomStyle: 'solid',
-    borderBottomColor: { default: 'transparent', '[data-active]': color.borderLight },
+    borderBottomColor: { default: 'transparent', '[data-active]': color.primary },
     color: { default: color.muted, '[data-active]': color.text, ':hover': color.text },
     cursor: 'pointer',
     outline: 'none',

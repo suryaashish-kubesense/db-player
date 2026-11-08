@@ -9,6 +9,7 @@ import { color, radius } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ConnectionDialog } from './ConnectionDialog'
 import { FolderDialog } from './FolderDialog'
+import { ThemeToggle } from './ThemeToggle'
 import { Button } from './ui/Button'
 import { ChevronDown, ChevronRight, Dots, Plus } from './ui/icons'
 import { ContextMenuArea, DropdownMenu, type MenuEntry } from './ui/Menu'
@@ -210,6 +211,7 @@ export function Sidebar() {
     <aside {...stylex.props(styles.sidebar)}>
       <div {...stylex.props(styles.header)}>
         <span {...stylex.props(styles.brand)}>db-player</span>
+        <ThemeToggle />
       </div>
       <div {...stylex.props(styles.actions)}>
         <Button variant="primary" onClick={() => setDialog({ type: 'connection' })}>

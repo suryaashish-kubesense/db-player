@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { color, radius } from '../../tokens.stylex'
 
 const styles = stylex.create({
-  backdrop: { position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', zIndex: 50 },
+  backdrop: { position: 'fixed', inset: 0, backgroundColor: color.backdrop, zIndex: 50 },
   popup: {
     position: 'fixed',
     top: '50%',
@@ -20,7 +20,7 @@ const styles = stylex.create({
     borderWidth: 1,
     borderStyle: 'solid',
     borderColor: color.borderStrong,
-    boxShadow: '0 24px 60px rgba(0,0,0,0.8)',
+    boxShadow: `0 24px 60px ${color.shadow}`,
   },
   title: { margin: 0, marginBottom: 14, fontSize: 14, fontWeight: 600 },
   footer: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 },

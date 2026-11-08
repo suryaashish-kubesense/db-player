@@ -15,7 +15,7 @@ const styles = stylex.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: { default: color.borderStrong, ':focus': color.borderLight },
+    borderColor: { default: color.borderStrong, ':focus': color.primary },
     outline: 'none',
     '::placeholder': { color: color.faint },
   },
@@ -44,7 +44,7 @@ const textareaStyles = stylex.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: { default: color.borderStrong, ':focus': color.borderLight },
+    borderColor: { default: color.borderStrong, ':focus': color.primary },
     outline: 'none',
   },
 })
