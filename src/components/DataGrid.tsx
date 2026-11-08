@@ -11,7 +11,8 @@ import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { formatCell } from '~/lib/format'
 import type { Cell, OrderBy } from '~/lib/types'
-import { color, duration, ease, fontSize, media } from '../tokens.stylex'
+import { isNumericType } from '~/lib/numeric'
+import { color, duration, ease, font, fontSize, media } from '../tokens.stylex'
 import { PendingPane } from './PendingPane'
 import { Checkbox } from './ui/Checkbox'
 import { ArrowDown, ArrowUp, Key } from './ui/icons'
@@ -23,7 +24,6 @@ const SELECT_WIDTH = 36
 const MIN_WIDTH = 72
 const MAX_WIDTH = 360
 const SAMPLE_ROWS = 50
-const NUMERIC_TYPE = /int|decimal|numeric|float|double|real|number/i
 
 const styles = stylex.create({
   scroller: {
@@ -140,7 +140,7 @@ const styles = stylex.create({
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
-  numeric: { justifyContent: 'flex-end' },
+  numeric: { justifyContent: 'flex-end', fontFamily: font.mono },
   selectCell: { justifyContent: 'center', paddingInline: 0 },
   editable: { cursor: 'cell' },
   null: { color: color.muted, fontStyle: 'italic' },
@@ -166,7 +166,7 @@ type Props = {
 const features = tableFeatures({ columnSizingFeature, columnResizingFeature })
 const helper = createColumnHelper<typeof features, Cell[]>()
 
-const isNumeric = (c: GridColumn) => NUMERIC_TYPE.test(c.type)
+const isNumeric = (c: GridColumn) => isNumericType(c.type)
 
 /** Widths from the header, the type label and the first rows, so nothing is clipped on load. */
 function measure(columns: GridColumn[], rows: Cell[][]): number[] {
@@ -174,8 +174,10 @@ function measure(columns: GridColumn[], rows: Cell[][]): number[] {
   return columns.map((c, i) => {
     const head = c.name.length * 7.4 + 20 + (c.isKey ? 18 : 0) + 18
     const type = c.type.length * 7.2 + 20
+    const glyph = isNumericType(c.type) ? 7.2 : 6.8
     const body =
-      sample.reduce((max, row) => Math.max(max, Math.min(formatCell(row[i]).length, 60)), 0) * 6.8 +
+      sample.reduce((max, row) => Math.max(max, Math.min(formatCell(row[i]).length, 60)), 0) *
+        glyph +
       20
     return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, head, type, body)))
   })
