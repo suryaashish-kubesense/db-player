@@ -11,7 +11,7 @@ import {
   type RedisCommandResult,
   type RedisDb,
 } from '~/lib/redis'
-import { COMMON_REDIS_COMMANDS, formatReply } from '~/lib/redisCommands'
+import { COMMON_REDIS_COMMANDS, formatReplyCli } from '~/lib/redisCommands'
 import type { ConnectionSummary, TabOf } from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { runRedisCommand } from '~/server/fns'
@@ -121,7 +121,7 @@ function Reply({ entry }: { entry: Entry }) {
   const { result } = entry
   return (
     <pre {...stylex.props(styles.reply, !result.ok && styles.bad)}>
-      {result.ok ? formatReply(result.reply).join('\n') : `(error) ${result.error}`}
+      {result.ok ? formatReplyCli(result.reply).join('\n') : `(error) ${result.error}`}
     </pre>
   )
 }

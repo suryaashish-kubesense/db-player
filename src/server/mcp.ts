@@ -5,8 +5,8 @@ import { z } from 'zod'
 import { parseRedisDb, redisDbMessage, redisDbOf, type RedisReply } from '~/lib/redis'
 import { isRedisKind, type Cell, type Connection, type QueryResult } from '~/lib/types'
 import { redisDriver } from './drivers'
-import { parseRedisCommand, RedisCommandError } from './redisCommand'
-import { RedisReadOnlyViolation } from './redisReadonly'
+import { parseRedisCommand, quoteRedisArg, RedisCommandError } from './redisCommand'
+import { REDIS_LIMITS, RedisReadOnlyViolation } from './redisReadonly'
 import { ReadOnlyViolation, runReadOnlyQuery } from './readonly'
 import * as store from './store'
 
@@ -60,6 +60,21 @@ function formatResult(result: QueryResult): string {
   return lines.join('\n')
 }
 
+function needsQuotes(text: string): boolean {
+  for (const ch of text) if (ch === '"' || ch < ' ' || ch === '\x7f') return true
+  return false
+}
+
+/**
+ * A string prints as it is, unless it is not UTF-8, has a double quote or has a control character.
+ * Then it prints in redis-cli's quoted form, so a cell that starts with a quote is always a quoted
+ * string, and `parseRedisCommand` reads it back as the same bytes.
+ */
+function replyText(reply: Extract<RedisReply, { t: 'text' }>): string {
+  if (reply.binary) return quoteRedisArg(Buffer.from(reply.v, 'hex'))
+  return needsQuotes(reply.v) ? quoteRedisArg(reply.v) : reply.v
+}
+
 function replyCell(reply: RedisReply): Cell {
   switch (reply.t) {
     case 'nil':
@@ -67,7 +82,7 @@ function replyCell(reply: RedisReply): Cell {
     case 'int':
       return Number.isSafeInteger(Number(reply.v)) ? Number(reply.v) : reply.v
     case 'text':
-      return reply.binary ? `0x${reply.v}` : reply.v
+      return replyText(reply)
     case 'array':
       return reply.v.map(replyCell)
     case 'error':
@@ -75,10 +90,12 @@ function replyCell(reply: RedisReply): Cell {
   }
 }
 
+const redisCellText = (cell: Cell) => (cell === null ? '(nil)' : cellText(cell))
+
 /** Scalars print as they are. An array becomes rows, one per element, an element that is itself an array spreading over columns. */
-function formatReply(reply: RedisReply): string {
+function formatReplyTsv(reply: RedisReply): string {
   const cell = replyCell(reply)
-  if (!Array.isArray(cell)) return cell === null ? '(nil)' : cellText(cell)
+  if (!Array.isArray(cell)) return redisCellText(cell)
   const shown = cell.slice(0, ROW_CAP)
   const rows = shown.map((item) => (Array.isArray(item) ? item : [item]))
   const columns = Math.max(0, ...rows.map((r) => r.length))
@@ -86,7 +103,7 @@ function formatReply(reply: RedisReply): string {
     `items: ${cell.length}${cell.length > ROW_CAP ? ` (truncated: only the first ${ROW_CAP} are shown; use SCAN, a range or COUNT to page)` : ''}`,
     '',
     ['index', ...Array.from({ length: columns }, (_, i) => `v${i}`)].join('\t'),
-    ...rows.map((r, i) => [String(i), ...r.map(cellText)].join('\t')),
+    ...rows.map((r, i) => [String(i), ...r.map(redisCellText)].join('\t')),
   ].join('\n')
 }
 
@@ -95,7 +112,7 @@ async function runRedis(conn: Connection, database: string | undefined, command:
   if (index === null)
     throw new Error(`For a Redis connection, database is a db index. ${redisDbMessage}`)
   const reply = await redisDriver.command(conn, index, parseRedisCommand(command))
-  return reply.t === 'error' ? text(reply.v, true) : text(formatReply(reply))
+  return reply.t === 'error' ? text(reply.v, true) : text(formatReplyTsv(reply))
 }
 
 const SCHEMA_HINT =
@@ -127,7 +144,7 @@ function createServer(): McpServer {
   server.registerTool(
     'run_query',
     {
-      description: `Run one read-only SQL statement (SELECT, WITH, SHOW, DESCRIBE, DESC or EXPLAIN) on a MySQL or ClickHouse connection, or one read-only Redis command (GET, HGETALL, LRANGE, SCAN, TYPE, TTL, XRANGE, JSON.GET and the like) on a Redis connection. Writes, DDL, multiple statements, and for Redis every command off the read-only list (KEYS, EVAL, SELECT, MULTI, blocking and pub/sub commands) are rejected. At most ${ROW_CAP} rows come back, so aggregate, add LIMIT, or for Redis page with SCAN and ranges. ${SCHEMA_HINT} For Redis, discover keys with SCAN 0 MATCH pattern COUNT 100, then TYPE key and read it with the command for its type.`,
+      description: `Run one read-only SQL statement (SELECT, WITH, SHOW, DESCRIBE, DESC or EXPLAIN) on a MySQL or ClickHouse connection, or one read-only Redis command (GET, HGETALL, LRANGE, SCAN, TYPE, TTL, XRANGE, JSON.GET and the like) on a Redis connection. Writes, DDL, multiple statements, and for Redis every command off the read-only list (KEYS, EVAL, SELECT, MULTI, blocking and pub/sub commands) are rejected. At most ${ROW_CAP} rows come back, so aggregate, add LIMIT, or for Redis page with SCAN and ranges. ${SCHEMA_HINT} For Redis, discover keys with SCAN 0 MATCH pattern COUNT 100, then TYPE key and read it with the command for its type. A Redis reply is limited to ${REDIS_LIMITS.maxItems} items and ${REDIS_LIMITS.maxBytes} bytes per value: a command that could return more is refused with what to use instead (SCAN-style paging, COUNT, LIMIT, a narrower range, GETRANGE). A Redis value prints as it is, except that one with bytes that are not UTF-8, a double quote or a control character prints in redis-cli quoted form, such as "\\xde\\xad\\xbe\\xef" (escapes: \\xHH, \\\\, \\", \\n, \\r, \\t). A key from SCAN output can be pasted back into TYPE or GET exactly as printed. nil prints as (nil).`,
       inputSchema: {
         connection: z
           .string()
@@ -138,7 +155,7 @@ function createServer(): McpServer {
           .min(1)
           .optional()
           .describe(
-            "Database to run in. Defaults to the connection's default database. For Redis, the db index such as 0.",
+            "Database to run in. Defaults to the connection's default database. For Redis, the db index: a whole number from 0 to 9999, such as 0.",
           ),
         sql: z
           .string()

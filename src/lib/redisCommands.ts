@@ -9,7 +9,7 @@ append bitcount bitop bitpos blmove blpop brpop bzpopmax bzpopmin client command
   .map((n) => n.toUpperCase())
 
 /** The reply the way redis-cli prints it. */
-export function formatReply(reply: RedisReply): string[] {
+export function formatReplyCli(reply: RedisReply): string[] {
   switch (reply.t) {
     case 'nil':
       return ['(nil)']
@@ -24,7 +24,7 @@ export function formatReply(reply: RedisReply): string[] {
       const width = String(reply.v.length).length + 2
       return reply.v.flatMap((item, i) => {
         const prefix = `${i + 1}) `.padEnd(width)
-        return formatReply(item).map(
+        return formatReplyCli(item).map(
           (line, n) => (n === 0 ? prefix : ' '.repeat(prefix.length)) + line,
         )
       })
