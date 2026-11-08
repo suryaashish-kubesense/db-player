@@ -37,10 +37,12 @@ export function useSidebarMutations() {
     moveConnection: useMutation({ mutationFn: moveConnection, onSuccess: refresh }),
     deleteConnection: useMutation({
       mutationFn: deleteConnection,
-      onSuccess: async (workspace, vars) => {
-        qc.setQueryData(workspaceQuery().queryKey, workspace)
+      onSuccess: async (_workspace, vars) => {
         qc.removeQueries({ queryKey: ['databases', vars.data.id] })
-        await refresh()
+        await Promise.all([
+          refresh(),
+          qc.invalidateQueries({ queryKey: workspaceQuery().queryKey }),
+        ])
       },
     }),
     testConnection: useMutation({ mutationFn: testConnection }),
