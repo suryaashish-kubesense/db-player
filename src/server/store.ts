@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type {
@@ -16,7 +16,11 @@ let db: DatabaseSync | undefined
 function open(): DatabaseSync {
   if (db) return db
   const file = resolve(process.env.DB_PLAYER_DATA ?? 'data/db-player.sqlite')
-  mkdirSync(dirname(file), { recursive: true })
+  const dir = dirname(file)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  closeSync(openSync(file, 'a', 0o600))
+  chmodSync(file, 0o600)
   db = new DatabaseSync(file)
   db.exec(`
     PRAGMA foreign_keys = ON;
