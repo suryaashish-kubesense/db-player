@@ -62,6 +62,10 @@ function open(): DatabaseSync {
       active_tab_id TEXT
     );
     INSERT OR IGNORE INTO workspace (id, active_tab_id) VALUES (1, NULL);
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `)
   migrateWorkspaceRevision(db)
   return db
@@ -408,4 +412,30 @@ export function updateTabDraft(id: TabId, sql: string): void {
 
 export function setTabDatabase(id: TabId, database: string | null): void {
   open().prepare("UPDATE tabs SET database = ? WHERE id = ? AND kind = 'sql'").run(database, id)
+}
+
+const MCP_TOKEN_KEY = 'mcp_token'
+
+const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+
+/** Generated on first use. `INSERT OR IGNORE` keeps concurrent first callers on one token. */
+export function getMcpToken(): string {
+  const d = open()
+  d.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(
+    MCP_TOKEN_KEY,
+    newToken(),
+  )
+  return (
+    d.prepare('SELECT value FROM settings WHERE key = ?').get(MCP_TOKEN_KEY) as {
+      value: string
+    }
+  ).value
+}
+
+export function regenerateMcpToken(): string {
+  const token = newToken()
+  open()
+    .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+    .run(MCP_TOKEN_KEY, token)
+  return token
 }

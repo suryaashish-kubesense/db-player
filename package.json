@@ -25,6 +25,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@stylexjs/stylex": "^0.19.1",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-hotkeys": "^0.22.0",

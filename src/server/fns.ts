@@ -223,3 +223,9 @@ export const updateTabDraft = createServerFn({ method: 'POST' })
 export const setTabDatabase = createServerFn({ method: 'POST' })
   .validator(z.object({ id: tabIdSchema, database: z.string().min(1).nullable() }))
   .handler(({ data }) => store.setTabDatabase(data.id, data.database))
+
+export const getMcpToken = createServerFn({ method: 'GET' }).handler(() => store.getMcpToken())
+
+export const regenerateMcpToken = createServerFn({ method: 'POST' }).handler(() =>
+  store.regenerateMcpToken(),
+)

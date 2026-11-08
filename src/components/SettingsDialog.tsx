@@ -14,6 +14,7 @@ import {
   radius,
   space,
 } from '../tokens.stylex'
+import { McpSettings } from './McpSettings'
 import { Button } from './ui/Button'
 import { Dialog, DialogFooter } from './ui/Dialog'
 
@@ -164,6 +165,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           ))}
         </RadioGroup>
       </section>
+      <McpSettings />
       <DialogFooter>
         <Button onClick={onClose}>Done</Button>
       </DialogFooter>

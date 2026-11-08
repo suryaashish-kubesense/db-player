@@ -91,7 +91,7 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
 }
 
 /** User SQL can change the session (`USE`, `SET`), so its connection is destroyed instead of returning to the pool. */
-type Session = { use: string | undefined; discard: boolean }
+type Session = { use: string | undefined; discard: boolean; readOnly?: boolean }
 
 async function run(
   pool: Pool,
@@ -105,6 +105,11 @@ async function run(
   let overflowed = false
   try {
     if (session?.use) await conn.query('USE ??', [session.use])
+    // The session flag, unlike the transaction alone, also makes MySQL refuse DDL, which commits implicitly.
+    if (session?.readOnly) {
+      await conn.query('SET SESSION TRANSACTION READ ONLY')
+      await conn.query('START TRANSACTION READ ONLY')
+    }
     const out = await new Promise<Omit<QueryResult, 'elapsedMs'>>((resolve, reject) => {
       const rows: Cell[][] = []
       let fields: FieldPacket[] | undefined
@@ -233,9 +238,9 @@ export const mysqlDriver: Driver = {
     return { defaultDatabase: conn.database || null, schema: groupColumns(rows) }
   },
 
-  query(conn, sql, { database, limit }) {
+  query(conn, sql, { database, limit, readOnly }) {
     const use = database ?? (conn.database || undefined)
-    return run(getPool(conn), sql, undefined, limit, { use, discard: true })
+    return run(getPool(conn), sql, undefined, limit, { use, discard: true, readOnly })
   },
 
   async selectRows(conn, ref, opts) {

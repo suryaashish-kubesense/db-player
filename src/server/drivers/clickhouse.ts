@@ -56,7 +56,7 @@ type Param = string | number | boolean
 type Meta = { name: string; type: string }
 type JsonCompact = { meta: Meta[]; data: Cell[][] }
 
-const RETURNS_ROWS = /^\s*(select|with|show|describe|desc|explain|exists|values)\b/i
+const RETURNS_ROWS = /^[\s(]*(select|with|show|describe|desc|explain|exists|values)\b/i
 
 async function fetchRows(
   client: ClickHouseClient,
@@ -120,6 +120,8 @@ function condition(key: RowValues, types: Map<string, string>, params: Params): 
 }
 
 const MUTATION_SETTINGS = { mutations_sync: '2' } as never
+/** Level 2 refuses writes and DDL but still lets the client pass its own settings. */
+const READ_ONLY_SETTINGS = { readonly: '2' } as never
 
 export const clickhouseDriver: Driver = {
   async test(conn) {
@@ -194,12 +196,15 @@ export const clickhouseDriver: Driver = {
     return { defaultDatabase, schema: groupColumns(rows) }
   },
 
-  async query(conn, sql, { database, limit }): Promise<QueryResult> {
+  async query(conn, sql, { database, limit, readOnly }): Promise<QueryResult> {
     const client = getClient(conn, database ?? conn.database)
     const text = sql.trim().replace(/;+\s*$/, '')
     const started = performance.now()
     if (!RETURNS_ROWS.test(text)) {
-      await client.command({ query: text, clickhouse_settings: MUTATION_SETTINGS })
+      await client.command({
+        query: text,
+        clickhouse_settings: readOnly ? READ_ONLY_SETTINGS : MUTATION_SETTINGS,
+      })
       return {
         columns: [],
         rows: [],
@@ -209,6 +214,7 @@ export const clickhouseDriver: Driver = {
       }
     }
     const { meta, data } = await fetchRows(client, text, undefined, {
+      ...(readOnly ? READ_ONLY_SETTINGS : {}),
       max_result_rows: String(limit + 1),
       result_overflow_mode: 'break',
     })

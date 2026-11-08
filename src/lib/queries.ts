@@ -3,6 +3,7 @@ import {
   getConnections,
   getDatabases,
   getFolders,
+  getMcpToken,
   getRows,
   getSqlSchema,
   getTableSchema,
@@ -87,5 +88,13 @@ export const sqlSchemaQuery = (connectionId: string) =>
     queryKey: ['sqlSchema', connectionId],
     queryFn: () => getSqlSchema({ data: { connectionId } }),
     staleTime: 10 * 60_000,
+    retry: false,
+  })
+
+export const mcpTokenQuery = () =>
+  queryOptions({
+    queryKey: ['mcp-token'],
+    queryFn: () => getMcpToken(),
+    staleTime: Infinity,
     retry: false,
   })
