@@ -66,7 +66,7 @@ async function pick(label, option) {
 }
 
 async function createConnection({ name, kind, port, user, password, database, folder }) {
-  await page.getByRole('button', { name: 'New connection' }).click()
+  await page.getByRole('button', { name: 'New connection' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
   if (kind !== 'MySQL') await pick('Type', kind)
@@ -150,6 +150,7 @@ try {
   )
   const chPort = await page
     .getByRole('button', { name: 'New connection' })
+    .first()
     .click()
     .then(async () => {
       await pick('Type', 'ClickHouse')
@@ -231,7 +232,7 @@ try {
   await page.getByRole('textbox', { name: 'Row filter' }).fill("name = 'Inserted Person'")
   await page.getByText(/of 1 ·/).waitFor()
   await page.getByRole('checkbox', { name: 'Select row 1' }).click()
-  await page.getByRole('button', { name: /^Delete \(1\)/ }).click()
+  await page.getByRole('button', { name: /^Delete 1 row/ }).click()
   await shot('04-mysql-delete-confirm')
   await page.getByRole('dialog').getByRole('button', { name: 'Delete rows' }).click()
   await page.getByRole('dialog').waitFor({ state: 'detached' })
@@ -252,7 +253,7 @@ try {
   await page.getByText('AAA stale', { exact: true }).waitFor()
   check(
     'row selection cleared after rows refresh',
-    (await page.getByRole('button', { name: /^Delete/ }).isDisabled()) &&
+    (await page.getByRole('button', { name: /^Delete \d+ rows?/ }).count()) === 0 &&
       !(await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).isChecked()),
   )
   mysql("DELETE FROM shop.customers WHERE name='AAA stale'")
@@ -276,14 +277,14 @@ try {
 
   // explorer filter + Mod+K
   await page.keyboard.press(`${mod}+k`)
-  await page.getByPlaceholder('Filter (Cmd+K)').type('order')
+  await page.getByRole('textbox', { name: 'Filter databases and tables' }).type('order')
   await page.waitForTimeout(500)
   check(
     'explorer filter (debounced)',
     (await page.getByRole('link', { name: 'customers' }).count()) === 0 &&
       (await page.getByRole('link', { name: 'order_items' }).count()) === 1,
   )
-  await page.getByPlaceholder('Filter (Cmd+K)').fill('')
+  await page.getByRole('textbox', { name: 'Filter databases and tables' }).fill('')
 
   // SQL editor
   await page.getByRole('link', { name: 'SQL editor' }).click()
@@ -361,7 +362,7 @@ try {
   await page.getByRole('textbox', { name: 'Row filter' }).fill('id = 99999')
   await page.getByText(/of 1 ·/).waitFor()
   await page.getByRole('checkbox', { name: 'Select row 1' }).click()
-  await page.getByRole('button', { name: /^Delete \(1\)/ }).click()
+  await page.getByRole('button', { name: /^Delete 1 row/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete rows' }).click()
   await page.getByRole('dialog').waitFor({ state: 'detached' })
   await page.waitForTimeout(800)
