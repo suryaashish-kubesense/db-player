@@ -24,6 +24,7 @@ const SELECT_WIDTH = 36
 const MIN_WIDTH = 72
 const MAX_WIDTH = 360
 const SAMPLE_ROWS = 50
+const MONO_GLYPH = 7.2
 
 const styles = stylex.create({
   scroller: {
@@ -131,6 +132,7 @@ const styles = stylex.create({
     alignItems: 'center',
     paddingInline: 10,
     minWidth: 0,
+    fontFamily: font.mono,
     fontSize: fontSize.xs,
     fontVariantNumeric: 'tabular-nums',
     overflow: 'hidden',
@@ -140,7 +142,7 @@ const styles = stylex.create({
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
-  numeric: { justifyContent: 'flex-end', fontFamily: font.mono },
+  numeric: { justifyContent: 'flex-end' },
   selectCell: { justifyContent: 'center', paddingInline: 0 },
   editable: { cursor: 'cell' },
   null: { color: color.muted, fontStyle: 'italic' },
@@ -174,10 +176,9 @@ function measure(columns: GridColumn[], rows: Cell[][]): number[] {
   return columns.map((c, i) => {
     const head = c.name.length * 7.4 + 20 + (c.isKey ? 18 : 0) + 18
     const type = c.type.length * 7.2 + 20
-    const glyph = isNumericType(c.type) ? 7.2 : 6.8
     const body =
       sample.reduce((max, row) => Math.max(max, Math.min(formatCell(row[i]).length, 60)), 0) *
-        glyph +
+        MONO_GLYPH +
       20
     return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, head, type, body)))
   })
