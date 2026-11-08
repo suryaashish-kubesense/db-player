@@ -125,7 +125,9 @@ export function DataGrid({
   onSelectedChange,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [editing, setEditing] = useState<{ row: number; col: number } | null>(null)
+  const [editing, setEditing] = useState<{ row: number; col: number; original: string } | null>(
+    null,
+  )
   const [draft, setDraft] = useState('')
 
   const tableColumns = helper.columns(
@@ -151,9 +153,11 @@ export function DataGrid({
     if (!editing || !onCommit) return
     const column = columns[editing.col]
     if (!column) return
-    const value = draft === '' && column.nullable ? null : draft
+    const { row, original } = editing
     setEditing(null)
-    await onCommit(editing.row, column, value)
+    if (draft === original) return
+    const value = draft === '' && column.nullable ? null : draft
+    await onCommit(row, column, value)
   }
 
   const allSelected = rows.length > 0 && selected?.size === rows.length
@@ -236,8 +240,9 @@ export function DataGrid({
                     title={formatCell(value)}
                     onDoubleClick={() => {
                       if (!onCommit) return
-                      setDraft(value === null || value === undefined ? '' : formatCell(value))
-                      setEditing({ row: item.index, col: colIndex })
+                      const text = value === null || value === undefined ? '' : formatCell(value)
+                      setDraft(text)
+                      setEditing({ row: item.index, col: colIndex, original: text })
                     }}
                   >
                     {isEditing ? (
