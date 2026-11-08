@@ -2,9 +2,10 @@
 // The touch icon is full-bleed because iOS rounds the corners itself.
 // node dev/render-icons.mjs
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
-const publicDir = new URL('../public/', import.meta.url).pathname
+const publicDir = fileURLToPath(new URL('../public/', import.meta.url))
 const svg = readFileSync(`${publicDir}favicon.svg`, 'utf8')
 const icons = [
   { file: 'favicon-32.png', size: 32, markup: svg },
