@@ -47,7 +47,22 @@ export type RedisDatabases = {
   databases: RedisDatabase[]
 }
 
-export type RedisKeyEntry = { key: RedisKey; type: string; ttlMs: number | null }
+export const REDIS_KEY_TYPES = ['string', 'hash', 'list', 'set', 'zset', 'stream', 'json'] as const
+export type RedisKeyType = (typeof REDIS_KEY_TYPES)[number]
+
+/** `other` is a type the browser cannot read, such as a module's; `typeName` is what Redis called it. */
+export type RedisKeyEntry = {
+  key: RedisKey
+  type: RedisKeyType | 'other'
+  typeName: string
+  ttlMs: number | null
+}
+
+/** Redis's own type name as the browser knows it. Redis Stack's JSON type is `ReJSON-RL`. */
+export function redisKeyType(raw: string): RedisKeyType | 'other' {
+  const name = raw === 'ReJSON-RL' ? 'json' : raw
+  return REDIS_KEY_TYPES.find((t) => t === name) ?? 'other'
+}
 
 export type RedisKeyPage = {
   keys: RedisKeyEntry[]

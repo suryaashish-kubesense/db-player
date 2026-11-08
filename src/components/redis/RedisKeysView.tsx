@@ -160,11 +160,12 @@ function KeyList({
   const items = virtualizer.getVirtualItems()
   const lastIndex = items.at(-1)?.index ?? 0
 
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = keys
   useEffect(() => {
-    if (lastIndex >= entries.length - LOAD_AHEAD && keys.hasNextPage && !keys.isFetchingNextPage) {
-      void keys.fetchNextPage()
+    if (lastIndex >= entries.length - LOAD_AHEAD && hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage()
     }
-  })
+  }, [lastIndex, entries.length, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   return (
     <>
@@ -205,7 +206,10 @@ function KeyList({
                       <span title={entry.key.label} {...stylex.props(styles.name)}>
                         {entry.key.label}
                       </span>
-                      <TypeBadge type={entry.type} />
+                      <TypeBadge
+                        type={entry.type}
+                        label={entry.type === 'other' ? entry.typeName : undefined}
+                      />
                       <span {...stylex.props(styles.ttl)}>
                         {entry.ttlMs === null ? '' : formatTtl(entry.ttlMs)}
                       </span>

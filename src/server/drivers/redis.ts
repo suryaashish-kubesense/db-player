@@ -4,6 +4,7 @@ import {
   REDIS_VALUE_CAP,
   parseRedisDb,
   redisDbOf,
+  redisKeyType,
   type RedisDatabases,
   type RedisDb,
   type RedisKey,
@@ -241,8 +242,6 @@ function parseInfo(info: string): Map<string, string> {
 
 const DEFAULT_DB_COUNT = 16
 
-const keyType = (raw: string): string => (raw === 'ReJSON-RL' ? 'json' : raw)
-
 /** Drops a UTF-8 sequence that the cut at the cap split in two. */
 function trimPartialTail(buf: Buffer): Buffer {
   for (let drop = 0; drop <= 3 && drop < buf.length; drop++) {
@@ -323,7 +322,14 @@ export const redisDriver = {
       const type = str(details[i * 2])
       return type === 'none'
         ? []
-        : [{ key: redisKey(k), type: keyType(type), ttlMs: ttlOf(details[i * 2 + 1]) }]
+        : [
+            {
+              key: redisKey(k),
+              type: redisKeyType(type),
+              typeName: type,
+              ttlMs: ttlOf(details[i * 2 + 1]),
+            },
+          ]
     })
     return { keys: entries, cursor: cursor === '0' ? null : cursor }
   },

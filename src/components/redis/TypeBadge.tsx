@@ -1,4 +1,5 @@
 import * as stylex from '@stylexjs/stylex'
+import type { RedisKeyType } from '~/lib/redis'
 import { color, font, radius } from '../../tokens.stylex'
 
 const styles = stylex.create({
@@ -25,9 +26,10 @@ const styles = stylex.create({
   zset: { color: color.synNumber },
   stream: { color: color.synComment },
   json: { color: color.synString },
+  other: { color: color.muted },
 })
 
-const TONES: Record<string, (typeof styles)[keyof typeof styles] | undefined> = {
+const TONES: Record<RedisKeyType | 'other', (typeof styles)[keyof typeof styles]> = {
   string: styles.string,
   hash: styles.hash,
   list: styles.list,
@@ -35,8 +37,16 @@ const TONES: Record<string, (typeof styles)[keyof typeof styles] | undefined> = 
   zset: styles.zset,
   stream: styles.stream,
   json: styles.json,
+  other: styles.other,
 }
 
-export function TypeBadge({ type }: { type: string }) {
-  return <span {...stylex.props(styles.badge, TONES[type])}>{type}</span>
+/** `label` names a type the browser does not know, which `type` reports as `other`. */
+export function TypeBadge({
+  type,
+  label = type,
+}: {
+  type: RedisKeyType | 'other'
+  label?: string
+}) {
+  return <span {...stylex.props(styles.badge, TONES[type])}>{label}</span>
 }
