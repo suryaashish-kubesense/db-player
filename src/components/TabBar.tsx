@@ -9,7 +9,7 @@ import {
   useWorkspace,
   useWorkspaceActions,
 } from '~/lib/workspace'
-import { color, duration, ease, fontSize, media, radius, space } from '../tokens.stylex'
+import { color, duration, ease, folder, fontSize, media, radius, space } from '../tokens.stylex'
 import { kindOf } from './tabKinds'
 import { Button } from './ui/Button'
 import { Close, Plus } from './ui/icons'
@@ -19,6 +19,7 @@ import { Tooltip } from './ui/Tooltip'
 
 const BAR_HEIGHT = 36
 const DRAG_THRESHOLD = 4
+const TAB_GAP = 2
 
 const styles = stylex.create({
   bar: {
@@ -40,6 +41,7 @@ const styles = stylex.create({
   track: {
     position: 'relative',
     display: 'flex',
+    gap: TAB_GAP,
     alignItems: 'flex-end',
     height: '100%',
   },
@@ -81,6 +83,19 @@ const styles = stylex.create({
     borderColor: color.border,
     transitionProperty: 'none',
   },
+  hue: (hue: string) => ({ [folder.hue]: hue }),
+  tabTint: {
+    backgroundColor: {
+      default: `color-mix(in oklab, ${folder.hue} ${color.tintRest}, ${color.surface})`,
+      ':hover': {
+        default: null,
+        [media.hover]: `color-mix(in oklab, ${folder.hue} ${color.tintHover}, ${color.surface})`,
+      },
+    },
+  },
+  tabTintActive: {
+    backgroundColor: `color-mix(in oklab, ${folder.hue} ${color.tintActive}, ${color.bg})`,
+  },
   tabDragging: {
     zIndex: 2,
     backgroundColor: color.raised,
@@ -99,22 +114,14 @@ const styles = stylex.create({
     fontWeight: 500,
   },
   where: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 5,
     minWidth: 0,
     flexShrink: 4,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     fontSize: fontSize.xs,
     color: color.muted,
   },
-  whereName: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  dot: (c: string) => ({
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    backgroundColor: c,
-    flexShrink: 0,
-  }),
   close: {
     display: 'flex',
     alignItems: 'center',
@@ -181,8 +188,8 @@ export function TabBar() {
       if (!el) return
       let shift = 0
       if (k === d.index) shift = dx
-      else if (k < d.index && k >= d.target) shift = me.width
-      else if (k > d.index && k <= d.target) shift = -me.width
+      else if (k < d.index && k >= d.target) shift = me.width + TAB_GAP
+      else if (k > d.index && k <= d.target) shift = -(me.width + TAB_GAP)
       el.style.transform = shift === 0 ? '' : `translateX(${shift}px)`
     })
   }
@@ -279,7 +286,7 @@ export function TabBar() {
         <div role="tablist" aria-label="Open tabs" {...stylex.props(styles.track)}>
           {tabs.map((tab, index) => {
             const connection = connections.find((c) => c.id === tab.target.connectionId)
-            const folder = folders.find((f) => f.id === connection?.folderId)
+            const tabFolder = folders.find((f) => f.id === connection?.folderId)
             const kind = kindOf(tab)
             const Icon = kind.icon
             const title = kind.title(tab, { connection })
@@ -302,7 +309,10 @@ export function TabBar() {
                     }}
                     {...stylex.props(
                       styles.tab,
+                      tabFolder && styles.hue(FOLDER_COLORS[tabFolder.color]),
+                      tabFolder && styles.tabTint,
                       isActive && styles.tabActive,
+                      tabFolder && isActive && styles.tabTintActive,
                       draggingId === tab.id && styles.tabDragging,
                       stylex.defaultMarker(),
                     )}
@@ -327,14 +337,7 @@ export function TabBar() {
                       <Icon />
                     </span>
                     <span {...stylex.props(styles.title)}>{title}</span>
-                    <span {...stylex.props(styles.where)}>
-                      <span
-                        {...stylex.props(
-                          styles.dot(folder ? FOLDER_COLORS[folder.color] : FOLDER_COLORS.gray),
-                        )}
-                      />
-                      <span {...stylex.props(styles.whereName)}>{connection?.name ?? '?'}</span>
-                    </span>
+                    <span {...stylex.props(styles.where)}>{connection?.name ?? '?'}</span>
                     <button
                       type="button"
                       aria-label={`Close ${title}`}
