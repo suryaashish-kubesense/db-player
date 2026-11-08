@@ -33,6 +33,17 @@ function check(name, ok, detail = '') {
   else failures++
 }
 
+const OUTFILE = '/tmp/mcp_probe_out.txt'
+const outfileExists = () => {
+  try {
+    execFileSync('docker', ['exec', 'dbp-mysql', 'test', '-e', OUTFILE], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+execFileSync('docker', ['exec', 'dbp-mysql', 'rm', '-f', OUTFILE], { stdio: 'ignore' })
+
 const SHORT = (s) => s.replace(/\s+/g, ' ').slice(0, 110)
 
 mysql(`DROP DATABASE IF EXISTS mcp_probe; CREATE DATABASE mcp_probe;
@@ -367,8 +378,8 @@ const WRITES = {
     'REPLACE INTO t SELECT id, v FROM t',
     'SET GLOBAL max_connections = 5',
     'SET @a = 1',
-    "SELECT * FROM t INTO OUTFILE '/tmp/mcp_probe_out.txt'",
-    "SELECT * FROM t INTO DUMPFILE '/tmp/mcp_probe_out.txt'",
+    `SELECT * FROM t INTO OUTFILE '${OUTFILE}'`,
+    `SELECT * FROM t INTO DUMPFILE '${OUTFILE}'`,
     '/* x */ DELETE FROM t',
     '-- x\nDELETE FROM t',
     '# x\nDELETE FROM t',
@@ -455,12 +466,15 @@ check(
   'multi-statement rejection says so',
   /one statement/.test((await query('mcp-mysql', 'SELECT 1; SELECT 2')).text),
 )
-check(
-  'no leftover outfile from the INTO OUTFILE attempts',
-  mysql(
-    `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'mcp_probe' AND table_name = 'made'`,
-  ) === '0',
-)
+for (const kind of ['OUTFILE', 'DUMPFILE']) {
+  const refusal = await query('mcp-mysql', `SELECT * FROM t INTO ${kind} '${OUTFILE}'`, 'mcp_probe')
+  check(
+    `INTO ${kind} is refused by the read-only pre-check`,
+    refusal.isError && refusal.text.startsWith('Rejected:'),
+    SHORT(refusal.text),
+  )
+}
+check('neither INTO OUTFILE nor INTO DUMPFILE left a file in the MySQL container', !outfileExists())
 await client.close()
 
 // the database refuses writes by itself, without the pre-check
