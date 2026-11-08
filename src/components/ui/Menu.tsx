@@ -46,7 +46,7 @@ function Entries({ entries, parts }: { entries: MenuEntry[]; parts: Parts }) {
       return <parts.Separator key={i} {...stylex.props(styles.separator)} />
     if (entry.type === 'submenu') {
       return (
-        <parts.SubmenuRoot key={entry.label}>
+        <parts.SubmenuRoot key={`${i}:${entry.label}`}>
           <parts.SubmenuTrigger {...stylex.props(styles.item)}>
             {entry.label}
             <span aria-hidden>›</span>
@@ -63,7 +63,7 @@ function Entries({ entries, parts }: { entries: MenuEntry[]; parts: Parts }) {
     }
     return (
       <parts.Item
-        key={entry.label}
+        key={`${i}:${entry.label}`}
         onClick={entry.onSelect}
         {...stylex.props(styles.item, entry.danger && styles.danger)}
       >
