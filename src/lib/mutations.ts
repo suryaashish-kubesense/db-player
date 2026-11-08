@@ -30,6 +30,8 @@ export function useSidebarMutations() {
         await qc.invalidateQueries({ queryKey: ['databases', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['tables', vars.data.id] })
         await qc.invalidateQueries({ queryKey: ['sqlSchema', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['schema', vars.data.id] })
+        await qc.invalidateQueries({ queryKey: ['rows', vars.data.id] })
       },
     }),
     moveConnection: useMutation({ mutationFn: moveConnection, onSuccess: refresh }),

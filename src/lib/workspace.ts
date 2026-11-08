@@ -38,6 +38,15 @@ export function useWorkspaceActions() {
   const edit = (change: (w: Workspace) => Workspace) =>
     qc.setQueryData(workspaceQuery().queryKey, (w) => (w ? change(w) : w))
 
+  /** An optimistic write that fails refetches the workspace, so the cache returns to the server's state. */
+  const settle = async (write: () => Promise<unknown>) => {
+    try {
+      await write()
+    } catch {
+      await qc.invalidateQueries({ queryKey: workspaceQuery().queryKey })
+    }
+  }
+
   const open = async (target: NewTabTarget, extra: { sql?: string; after?: TabId } = {}) => {
     const { workspace, tabId } = await openTab({ data: { target, ...extra } })
     publish(workspace)
@@ -73,7 +82,7 @@ export function useWorkspaceActions() {
           .map((t) => ({ ...t, position: order.get(t.id) ?? t.position }))
           .toSorted((a, b) => a.position - b.position),
       }))
-      publish(await reorderTabs({ data: { ids } }))
+      await settle(async () => publish(await reorderTabs({ data: { ids } })))
     },
     setDatabase: async (id: TabId, database: string | null) => {
       edit((w) => ({
@@ -82,15 +91,15 @@ export function useWorkspaceActions() {
           t.id === id && t.target.kind === 'sql' ? { ...t, target: { ...t.target, database } } : t,
         ),
       }))
-      await setTabDatabase({ data: { id, database } })
+      await settle(() => setTabDatabase({ data: { id, database } }))
     },
     saveDraft: async (id: TabId, sql: string) => {
       edit((w) => ({ ...w, tabs: w.tabs.map((t) => (t.id === id ? { ...t, sql } : t)) }))
-      await updateTabDraft({ data: { id, sql } })
+      await settle(() => updateTabDraft({ data: { id, sql } }))
     },
     markActive: async (id: TabId) => {
       edit((w) => ({ ...w, activeTabId: id }))
-      await setActiveTab({ data: { id } })
+      await settle(() => setActiveTab({ data: { id } }))
     },
   }
 }
