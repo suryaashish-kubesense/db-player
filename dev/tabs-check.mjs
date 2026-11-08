@@ -587,17 +587,37 @@ try {
   // ---------- USE in user SQL does not leak into the pool ----------
   await openSql('tabs-mysql-a')
   const [useResponse] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/_serverFn/')),
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        r.url().includes('/_serverFn/') &&
+        (r.request().postData() ?? '').includes('USE tabs_probe'),
+    ),
     runSql('USE tabs_probe'),
   ])
-  await settle(500)
-  const idleInProbe = mysql(
-    "SELECT COUNT(*) FROM information_schema.processlist WHERE db = 'tabs_probe' AND command = 'Sleep'",
+  const useSucceeded = await pane
+    .getByText(/^OK\b/)
+    .waitFor({ timeout: 5000 })
+    .then(async () => (await pane.getByRole('alert').count()) === 0)
+    .catch(() => false)
+  const idleCount = () =>
+    mysql(
+      "SELECT COUNT(*) FROM information_schema.processlist WHERE db = 'tabs_probe' AND command = 'Sleep'",
+    )
+  let idleInProbe = idleCount()
+  for (let i = 0; i < 16 && idleInProbe !== '0'; i++) {
+    await settle(500)
+    idleInProbe = idleCount()
+  }
+  check(
+    'USE in user SQL runs successfully',
+    useResponse.ok() && useSucceeded,
+    `status ${useResponse.status()}`,
   )
   check(
     'a connection that ran USE in user SQL is not left idle in the pool',
-    useResponse.ok() && idleInProbe === '0',
-    `status ${useResponse.status()}, idle ${idleInProbe}`,
+    idleInProbe === '0',
+    `idle ${idleInProbe}`,
   )
   await tabNamed('orders', 'tabs-mysql-a').click()
   await pane.getByRole('columnheader', { name: 'total' }).waitFor()
