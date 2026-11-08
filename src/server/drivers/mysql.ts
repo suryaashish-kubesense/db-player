@@ -47,6 +47,8 @@ function getPool(conn: Connection): Pool {
   return pool
 }
 
+const NO_MATCH = 'No row matched the key. The row may have changed or been deleted.'
+
 const quote = (name: string) => `\`${name.replaceAll('`', '``')}\``
 const qualified = (ref: TableRef) => `${quote(ref.database)}.${quote(ref.table)}`
 
@@ -212,7 +214,11 @@ export const mysqlDriver: Driver = {
     if (cols.length === 0) return
     const w = whereKey(key)
     const sql = `UPDATE ${qualified(ref)} SET ${cols.map((c) => `${quote(c)} = ?`).join(', ')} WHERE ${w.sql} LIMIT 1`
-    await getPool(conn).query(sql, [...cols.map((c) => changes[c]), ...w.params])
+    const [header] = await getPool(conn).query<ResultSetHeader>(sql, [
+      ...cols.map((c) => changes[c]),
+      ...w.params,
+    ])
+    if (header.affectedRows === 0) throw new Error(NO_MATCH)
   },
 
   async insertRow(conn, ref, values) {
@@ -231,7 +237,11 @@ export const mysqlDriver: Driver = {
     await inTransaction(getPool(conn), async (c) => {
       for (const key of keys) {
         const w = whereKey(key)
-        await c.query(`DELETE FROM ${qualified(ref)} WHERE ${w.sql} LIMIT 1`, w.params)
+        const [header] = await c.query<ResultSetHeader>(
+          `DELETE FROM ${qualified(ref)} WHERE ${w.sql} LIMIT 1`,
+          w.params,
+        )
+        if (header.affectedRows === 0) throw new Error(NO_MATCH)
       }
     })
   },
