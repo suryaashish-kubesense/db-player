@@ -29,6 +29,8 @@ const SHORT = (s) => String(s).replace(/\s+/g, ' ').slice(0, 110)
 
 const admin = new Redis({ port: PORT, password: 'redis', db: 0 })
 const admin1 = new Redis({ port: PORT, password: 'redis', db: 1 })
+const admin2 = new Redis({ port: PORT, password: 'redis', db: 2 })
+const LIMIT_KEYS = []
 
 /** Every key's bytes (DUMP, so the type's full content) and the key count, per db, hashed. */
 async function digest() {
@@ -116,6 +118,29 @@ try {
       /redis/i.test(tools.find((t) => t.name === 'list_connections').description),
   )
 
+  // the server modules, bundled to call the driver and the parser in this process
+  const bundleDir = `${root}node_modules/.cache/dbp-redis-mcp-check/`
+  mkdirSync(bundleDir, { recursive: true })
+  writeFileSync(
+    `${bundleDir}entry.ts`,
+    `export { redisDriver } from '${root}src/server/drivers/redis'\nexport { parseRedisCommand, quoteRedisArg } from '${root}src/server/redisCommand'\nexport { planRedisReadOnly, rangeCount, REDIS_LIMITS } from '${root}src/server/redisReadonly'\n`,
+  )
+  const bundle = await rolldown({
+    input: `${bundleDir}entry.ts`,
+    platform: 'node',
+    external: ['ioredis'],
+  })
+  await bundle.write({ file: `${bundleDir}server.mjs`, format: 'esm' })
+  await bundle.close()
+  const {
+    redisDriver,
+    parseRedisCommand,
+    quoteRedisArg,
+    planRedisReadOnly,
+    rangeCount,
+    REDIS_LIMITS,
+  } = await import(`${bundleDir}server.mjs`)
+
   // reads, one or more per type
   const READS = [
     ['GET str:plain', (t) => t === 'hello redis'],
@@ -141,7 +166,7 @@ try {
     ['HGET hash:small name', (t) => t === 'Ada'],
     [
       'HGETALL hash:small',
-      (t) => t.includes('name') && t.includes('Ada') && t.includes('0xdeadbeef'),
+      (t) => t.includes('name') && t.includes('Ada') && t.includes('"\\xde\\xad\\xbe\\xef"'),
     ],
     ['HLEN hash:big', (t) => t === '5000'],
     ['HSCAN hash:small 0', (t) => t.includes('items: 2')],
@@ -177,7 +202,6 @@ try {
     ['INFO server', (t) => t.includes('redis_version')],
     ['PING', (t) => t === 'PONG'],
     ['TIME', (t) => t.includes('items: 2')],
-    ['CONFIG GET maxmemory', (t) => t.includes('maxmemory')],
     ['COMMAND COUNT', (t) => Number(t) > 100],
     ['SORT_RO list:big LIMIT 0 2 ALPHA', (t) => t.includes('items: 2')],
     ['BITCOUNT str:plain', (t) => Number(t) > 0],
@@ -197,7 +221,7 @@ try {
   const far = await run('DBSIZE', '999')
   check('an out-of-range db index is an error', far.isError, SHORT(far.text))
 
-  const many = await run('HGETALL hash:big')
+  const many = await run('LRANGE list:big 0 499')
   check(
     'arrays are capped at 200 rows with a note',
     many.text.split('\n').filter((l) => /^\d+\t/.test(l)).length === 200 &&
@@ -244,6 +268,11 @@ try {
     'FLUSHDB SYNC',
     'CONFIG SET maxmemory 1',
     'CONFIG GET requirepass',
+    'CONFIG GET maxmemory',
+    'CONFIG GET databases',
+    'CONFIG GET primaryauth',
+    'CONFIG GET primaryuser',
+    'CONFIG GET prim*',
     'CONFIG GET *',
     'CONFIG GET require*',
     'CONFIG GET masterauth',
@@ -468,6 +497,341 @@ try {
     SHORT(sqlOnRedis.text),
   )
 
+  // size limits: the big collections live in db 2 for the length of the run, so db0 and db1 stay as seeded
+  const mk = (key) => (LIMIT_KEYS.push(key), key)
+  const range = (n, f) => Array.from({ length: n }, (_, i) => f(i))
+  const fill = admin2.pipeline()
+  fill.rpush(mk('limits:list'), ...range(5000, (i) => `item ${i}`))
+  fill.sadd(mk('limits:set'), ...range(5000, (i) => `m${i}`))
+  fill.sadd(mk('limits:set2'), ...range(5000, (i) => `m${i + 2500}`))
+  fill.zadd(mk('limits:zset'), ...range(5000, (i) => [i, `z${i}`]).flat())
+  fill.zadd(mk('limits:zlex'), ...range(5000, (i) => [0, `l${String(i).padStart(4, '0')}`]).flat())
+  fill.hset(mk('limits:hash'), ...range(5000, (i) => [`f${i}`, `v${i}`]).flat())
+  fill.set(mk('limits:str'), 'y'.repeat(1024 * 1024 + 1))
+  fill.hset(mk('limits:bighash'), 'f', 'y'.repeat(1024 * 1024 + 1))
+  fill.set(mk('limits:small'), 'tiny')
+  fill.call(
+    'JSON.SET',
+    mk('limits:json'),
+    '$',
+    JSON.stringify({ small: 1, big: 'y'.repeat(1_300_000) }),
+  )
+  fill.call(
+    'JSON.SET',
+    mk('limits:jsonkeys'),
+    '$',
+    JSON.stringify(Object.fromEntries(range(2000, (i) => [`k${i}`, i]))),
+  )
+  fill.call(
+    'GEOADD',
+    mk('limits:geo'),
+    ...range(1500, (i) => [(i % 100) / 10, Math.floor(i / 100) / 10, `g${i}`]).flat(),
+  )
+  fill.call('TS.CREATE', mk('limits:ts'))
+  for (let i = 1; i <= 50; i++) fill.call('TS.ADD', 'limits:ts', i, i)
+  for (let i = 0; i < 1500; i++) fill.xadd(mk('limits:stream'), '*', 'n', String(i))
+  const filled = await fill.exec()
+  check(
+    'size-limit fixtures are in db 2',
+    filled.every(([e]) => e === null),
+    filled.find(([e]) => e)?.[0]?.message,
+  )
+
+  const BIG = '2'
+  const limit = (command, pattern, name = command) =>
+    run(command, BIG).then((r) =>
+      check(
+        `limit: ${name} is refused and says what to use`,
+        r.isError && r.text.startsWith('Rejected:') && pattern.test(r.text),
+        SHORT(r.text),
+      ),
+    )
+  const fine = (command, test = () => true) =>
+    run(command, BIG).then((r) =>
+      check(`limit: ${command} still works`, !r.isError && test(r.text), SHORT(r.text)),
+    )
+
+  await limit('SCAN 0 COUNT 100000000', /COUNT 100,000,000 is above 1,000/)
+  await limit('SCAN 0 MATCH x COUNT 1001', /above 1,000/)
+  await limit('scan 0 count 5000', /above 1,000/, 'lower-case SCAN 0 count 5000')
+  await limit('HSCAN limits:hash 0 COUNT 5000', /page with the returned cursor/)
+  await limit('SSCAN limits:set 0 COUNT 5000', /above 1,000/)
+  await limit('ZSCAN limits:zset 0 COUNT 5000 MATCH z*', /above 1,000/)
+  await limit('SRANDMEMBER limits:set -1000000000', /outside -1,000 to 1,000/)
+  await limit('SRANDMEMBER limits:set 1001', /outside -1,000 to 1,000/)
+  await limit('HRANDFIELD limits:hash -99999999999 WITHVALUES', /outside -1,000 to 1,000/)
+  await limit('ZRANDMEMBER limits:zset 2000000000 WITHSCORES', /outside -1,000 to 1,000/)
+  await limit('SMEMBERS limits:set', /5,000 items.*SSCAN/)
+  await limit('HGETALL limits:hash', /5,000 items.*HSCAN/)
+  await limit('HKEYS limits:hash', /5,000 items.*HSCAN/)
+  await limit('HVALS limits:hash', /5,000 items.*HSCAN/)
+  await limit('SINTER limits:set limits:set2', /10,000 items.*SSCAN/)
+  await limit('SUNION limits:set limits:set2', /10,000 items/)
+  await limit('SDIFF limits:set limits:set2', /10,000 items/)
+  await limit('LRANGE limits:list 0 -1', /LRANGE 0 -1 would return 5,000 items/)
+  await limit('LRANGE limits:list 0 1000', /1,001 items/)
+  await limit('LRANGE limits:list -5000 -1', /5,000 items/)
+  await limit('ZRANGE limits:zset 0 -1', /5,000 items/)
+  await limit('ZREVRANGE limits:zset 0 -1 WITHSCORES', /5,000 items/)
+  await limit('ZRANGE limits:zset -inf +inf BYSCORE', /LIMIT 0 1000/)
+  await limit('ZRANGE limits:zset +inf -inf BYSCORE REV', /5,000 items/)
+  await limit('ZRANGE limits:zlex - + BYLEX', /5,000 items/)
+  await limit('ZRANGEBYSCORE limits:zset -inf +inf', /5,000 items/)
+  await limit('ZREVRANGEBYSCORE limits:zset +inf -inf WITHSCORES', /5,000 items/)
+  await limit('ZRANGEBYLEX limits:zlex - +', /5,000 items/)
+  await limit('ZREVRANGEBYLEX limits:zlex + -', /5,000 items/)
+  await limit(
+    'ZRANGEBYSCORE limits:zset -inf +inf LIMIT 0 -1',
+    /5,000 items/,
+    'ZRANGEBYSCORE with LIMIT 0 -1',
+  )
+  await limit(
+    'ZRANGEBYSCORE limits:zset -inf +inf LIMIT 0 99999',
+    /5,000 items/,
+    'ZRANGEBYSCORE with LIMIT 0 99999',
+  )
+  await limit('XRANGE limits:stream - +', /1,500 items.*COUNT 1000/)
+  await limit('XREVRANGE limits:stream + -', /1,500 items/)
+  await limit('XRANGE limits:stream - + COUNT 5000', /1,500 items/)
+  await limit('XREAD STREAMS limits:stream 0', /1,500 items.*COUNT/)
+  await limit('XREAD COUNT 600 STREAMS limits:stream limits:stream 0 0', /1,500 items|3,000 items/)
+  await limit('XINFO STREAM limits:stream FULL COUNT 0', /outside 1 to 1,000/)
+  await limit('SORT_RO limits:list ALPHA', /5,000 items.*LIMIT 0 1000/)
+  await limit('SORT_RO limits:list ALPHA LIMIT 0 600 GET # GET #', /1,200 items/)
+  await limit('SORT_RO limits:set ALPHA', /5,000 items/, 'SORT_RO on a set')
+  await limit('GEOSEARCH limits:geo FROMLONLAT 0 0 BYRADIUS 100000 km', /1,500 items.*COUNT 1000/)
+  await limit('LPOS limits:list "item 7" COUNT 0', /5,000 items/)
+  await limit(
+    'GET limits:str',
+    /1,048,577 bytes.*GETRANGE limits:str 0 1048575|GETRANGE key 0 1048575/,
+  )
+  await limit('GETRANGE limits:str 0 -1', /1,048,577 bytes/)
+  await limit(
+    'GETRANGE limits:str -2000000 -1',
+    /1,048,577 bytes/,
+    'GETRANGE with a negative start',
+  )
+  await limit('SUBSTR limits:str 0 -1', /1,048,577 bytes/)
+  await limit('HGET limits:bighash f', /1,048,577 bytes/)
+  await limit('MGET limits:str limits:str', /2,097,154 bytes/)
+  await limit(
+    `MGET ${range(2000, (i) => `k${i}`).join(' ')}`,
+    /2,000 arguments.*1,000/,
+    'MGET with 2,000 args',
+  )
+  await limit(
+    `HMGET limits:hash ${range(2000, (i) => `f${i}`).join(' ')}`,
+    /2,000 arguments/,
+    'HMGET with 2,000 fields',
+  )
+  await limit(
+    `SMISMEMBER limits:set ${range(2000, (i) => `m${i}`).join(' ')}`,
+    /2,000 arguments/,
+    'SMISMEMBER with 2,000 members',
+  )
+  await limit(
+    `ZMSCORE limits:zset ${range(2000, (i) => `z${i}`).join(' ')}`,
+    /2,000 arguments/,
+    'ZMSCORE with 2,000 members',
+  )
+  await limit(
+    `JSON.MGET ${range(2000, (i) => `limits:json${i}`).join(' ')} $.small`,
+    /2,000 arguments/,
+    'JSON.MGET with 2,000 keys',
+  )
+  await limit('JSON.MGET limits:json limits:json $', /bytes/)
+  await limit('JSON.GET limits:json', /bytes.*smaller path/)
+  await limit('JSON.GET limits:json $.big', /bytes/, 'JSON.GET of a big path')
+  await limit('JSON.OBJKEYS limits:jsonkeys $', /2,000 items/)
+  await limit('TS.RANGE limits:ts - +', /needs COUNT 1,000 or less/)
+  await limit('TS.REVRANGE limits:ts - + COUNT 5000', /needs COUNT/)
+
+  await fine('SCAN 0 COUNT 1000', (t) => /items: 2/.test(t))
+  await fine('SCAN 0 MATCH COUNT COUNT 5', (t) => /items: 2/.test(t))
+  await fine('SRANDMEMBER limits:set -1000', (t) => /items: 1000/.test(t))
+  await fine('HRANDFIELD limits:hash 1000 WITHVALUES', (t) => /items: 2000/.test(t))
+  await fine('LRANGE limits:list 0 999', (t) => /items: 1000/.test(t))
+  await fine('LRANGE limits:list -5 -1', (t) => /items: 5/.test(t) && t.includes('item 4999'))
+  await fine('LRANGE limits:list 4990 99999', (t) => /items: 10/.test(t))
+  await fine('ZRANGE limits:zset 0 9 WITHSCORES', (t) => /items: 20/.test(t))
+  await fine('ZRANGE limits:zset -inf +inf BYSCORE LIMIT 0 10', (t) => /items: 10/.test(t))
+  await fine('ZRANGE limits:zset 10 20 BYSCORE', (t) => /items: 11/.test(t))
+  await fine('ZRANGE limits:zset (20 +inf BYSCORE REV LIMIT 0 3', () => true)
+  await fine('ZRANGE limits:zset (4995 +inf BYSCORE', (t) => /items: 4/.test(t))
+  await fine('ZRANGEBYLEX limits:zlex - + LIMIT 0 5', (t) => /items: 5/.test(t))
+  await fine('ZREVRANGEBYSCORE limits:zset 9 5', (t) => /items: 5/.test(t))
+  await fine('XRANGE limits:stream - + COUNT 10', (t) => /items: 10/.test(t))
+  await fine('XRANGE limits:stream - + COUNT 1000', (t) => /items: 1000/.test(t))
+  await fine('XREAD COUNT 10 STREAMS limits:stream 0', (t) => t.includes('limits:stream'))
+  await fine('XINFO STREAM limits:stream FULL COUNT 5', (t) => /length/.test(t))
+  await fine('SORT_RO limits:list ALPHA LIMIT 0 10', (t) => /items: 10/.test(t))
+  await fine('SORT_RO limits:list ALPHA LIMIT 0 500 GET # GET #', (t) => /items: 1000/.test(t))
+  await fine('GEOSEARCH limits:geo FROMLONLAT 0 0 BYRADIUS 100000 km COUNT 7', (t) =>
+    /items: 7/.test(t),
+  )
+  await fine('LPOS limits:list "item 7" COUNT 3', (t) => t.includes('7'))
+  await fine('GET limits:small', (t) => t === 'tiny')
+  await fine('GETRANGE limits:str 0 1048575', (t) => t.includes('[truncated, 1048576 chars]'))
+  await fine('GETRANGE limits:str -5 -1', (t) => t === 'yyyyy')
+  await fine('GETRANGE limits:str 1048570 99999999', (t) => t === 'yyyyyyy')
+  await fine('SUBSTR limits:small 0 -1', (t) => t === 'tiny')
+  await fine('HGET limits:hash f7', (t) => t === 'v7')
+  await fine('JSON.GET limits:json $.small', (t) => t === '[1]')
+  await fine('JSON.GET limits:jsonkeys $.k5', (t) => t === '[5]')
+  await fine('JSON.OBJKEYS limits:json $', (t) => t.includes('small'))
+  await fine('TS.RANGE limits:ts - + COUNT 5', (t) => /items: 5/.test(t))
+  await fine('TS.REVRANGE limits:ts - + COUNT 1000', (t) => /items: 50/.test(t))
+  await fine('MGET str:plain str:unicode limits:small', (t) => /items: 3/.test(t))
+  await fine(`MGET ${range(1000, (i) => `nokey${i}`).join(' ')}`, (t) => /items: 1000/.test(t))
+  const mixed = await run('HGETALL limits:small', BIG)
+  check(
+    'a wrong-type key still answers WRONGTYPE after the size probe',
+    mixed.isError && /WRONGTYPE/.test(mixed.text),
+    SHORT(mixed.text),
+  )
+  const gone = await run('SMEMBERS limits:nothing', BIG)
+  check('a missing key is an empty reply, not a refusal', !gone.isError, SHORT(gone.text))
+  const arity = await run('SMEMBERS', BIG)
+  check(
+    'a missing argument reaches Redis and fails there',
+    arity.isError && arity.text.startsWith('ERR'),
+    SHORT(arity.text),
+  )
+  check(
+    'the small collections in db0 still read whole',
+    (await run('SMEMBERS set:colors')).text.includes('items: 5') &&
+      (await run('HGETALL hash:small')).text.includes('Ada') &&
+      (await run('LRANGE list:big 0 -1')).text.includes('items: 1000'),
+  )
+  for (const command of ['HGETALL hash:big', 'HKEYS hash:big', 'HVALS hash:big'])
+    check(
+      `limit: ${command} on the 5,000-field seed hash is refused`,
+      (await run(command)).text.startsWith('Rejected:'),
+    )
+  check(
+    'XRANGE - + on the 300-entry seed stream is under the limit and works',
+    /items: 300/.test((await run('XRANGE stream:events - +')).text),
+  )
+  check(
+    'the 1 MiB seed string sits at the limit and still reads',
+    (await run('GET str:1mb')).text.includes('[truncated, 1048576 chars]'),
+  )
+
+  // MCP database argument
+  for (const database of [
+    'abc',
+    '-1',
+    '1.5',
+    '1e2',
+    ' 1',
+    '1 ',
+    '+1',
+    '0x1',
+    '10000',
+    '99999999999999999999',
+    '٣',
+  ])
+    check(
+      `database ${JSON.stringify(database)} is refused for Redis`,
+      await run('DBSIZE', database).then((r) => r.isError && /db index.*0 to 9999/.test(r.text)),
+    )
+  const emptyDb = await run('DBSIZE', '')
+  check('an empty database argument is refused', emptyDb.isError, SHORT(emptyDb.text))
+  for (const database of ['0', '1', '007', '15'])
+    check(
+      `database ${JSON.stringify(database)} is accepted`,
+      !(await run('DBSIZE', database)).isError,
+    )
+  const beyond = await run('DBSIZE', '9999')
+  check(
+    'database "9999" passes the validator and Redis answers for its own range',
+    beyond.isError && !/0 to 9999/.test(beyond.text),
+    SHORT(beyond.text),
+  )
+
+  // binary values print in quoted form that parses back
+  const seen = []
+  let cursor = '0'
+  do {
+    const r = await run(`SCAN ${cursor} MATCH bin* COUNT 1000`)
+    const lines = r.text.split('\n').filter((l) => /^\d+\t/.test(l))
+    cursor = lines[0].split('\t')[1]
+    for (const cells of lines.slice(1)) seen.push(...cells.split('\t').slice(1))
+  } while (cursor !== '0')
+  const binKey = seen.find((c) => c.startsWith('"'))
+  check('a binary key prints in quoted form', binKey === '"bin\\x00\\xffk"', JSON.stringify(seen))
+  const viaType = await run(`TYPE ${binKey}`)
+  check(
+    'the binary key from SCAN output goes straight into TYPE',
+    viaType.text === 'string',
+    viaType.text,
+  )
+  const viaGet = await run(`GET ${binKey}`)
+  check('and into GET', viaGet.text === 'value of a binary key', viaGet.text)
+  const binValue = await run('GET str:binary')
+  check(
+    'a binary value prints in quoted form',
+    binValue.text === '"\\x00\\xff\\xfe\\x80AB\\xc3"',
+    binValue.text,
+  )
+  check(
+    'hash values do too',
+    (await run('HGETALL hash:small')).text.includes('\t"\\xde\\xad\\xbe\\xef"'),
+  )
+  check(
+    'and no longer as 0x hex that a text value could imitate',
+    !(await run('HGETALL hash:small')).text.includes('0xdeadbeef'),
+  )
+  await admin2.set('0xdeadbeef', '0xdeadbeef')
+  LIMIT_KEYS.push('0xdeadbeef')
+  const hexLike = await run('GET 0xdeadbeef', BIG)
+  check(
+    'a text value that looks like hex stays bare, so it differs from the binary one',
+    hexLike.text === '0xdeadbeef' && hexLike.text !== binValue.text,
+  )
+  const odd = [
+    'say "hi"',
+    '"starts with a quote',
+    'tab\there',
+    'line\nbreak',
+    'back\\slash',
+    'bell\x07',
+    'del\x7f',
+    'ünïcode "日本"',
+  ]
+  for (const text of odd) {
+    await admin2.set(text, `v:${text}`)
+    LIMIT_KEYS.push(text)
+  }
+  const keysInDb2 = await run('SCAN 0 MATCH * COUNT 1000', BIG)
+  const cells =
+    keysInDb2.text
+      .split('\n')
+      .filter((l) => l.startsWith('1	'))[0]
+      ?.split('\t')
+      .slice(1) ?? []
+  for (const text of odd) {
+    const printed = cells.find(
+      (c) => (c.startsWith('"') ? parseRedisCommand(`X ${c}`)[1].toString() : c) === text,
+    )
+    const back = printed === undefined ? undefined : await run(`GET ${printed}`, BIG)
+    const value =
+      back === undefined
+        ? undefined
+        : back.text.startsWith('"')
+          ? parseRedisCommand(`X ${back.text}`)[1].toString()
+          : back.text
+    check(
+      `key ${JSON.stringify(text)} prints quoted and round-trips to its value`,
+      value === `v:${text}`,
+      `${printed} -> ${back?.text}`,
+    )
+  }
+  check(
+    'keys that need no quoting stay bare',
+    cells.includes('limits:small') && cells.includes('0xdeadbeef'),
+  )
+
   const after = await digest()
   check(
     'DBSIZE and a content digest of every key are identical before and after',
@@ -484,20 +848,7 @@ try {
   )
 
   // the driver refuses on its own, with the pre-check bypassed
-  const bundleDir = `${root}node_modules/.cache/dbp-redis-mcp-check/`
-  mkdirSync(bundleDir, { recursive: true })
-  writeFileSync(
-    `${bundleDir}entry.ts`,
-    `export { redisDriver } from '${root}src/server/drivers/redis'\nexport { parseRedisCommand } from '${root}src/server/redisCommand'\n`,
-  )
-  const bundle = await rolldown({
-    input: `${bundleDir}entry.ts`,
-    platform: 'node',
-    external: ['ioredis'],
-  })
-  await bundle.write({ file: `${bundleDir}server.mjs`, format: 'esm' })
-  await bundle.close()
-  const { redisDriver, parseRedisCommand } = await import(`${bundleDir}server.mjs`)
+  // the driver refuses on its own, with the pre-check bypassed
   const conn = {
     id: 'bypass-redis',
     folderId: null,
@@ -532,52 +883,38 @@ try {
   const refusedDirect = []
   for (const c of DIRECT) {
     try {
-      await redisDriver.command(conn, 0, parseRedisCommand(c), { readOnly: true })
+      await redisDriver.command(conn, 0, parseRedisCommand(c))
     } catch {
       refusedDirect.push(c)
     }
   }
   check(
-    `the driver's readOnly path alone refuses all ${DIRECT.length} writes`,
+    `the driver alone, with the MCP pre-check bypassed, refuses all ${DIRECT.length} writes`,
     refusedDirect.length === DIRECT.length,
     `${refusedDirect.length} refused`,
   )
   check('data is unchanged after the bypass attempts', (await digest()) === before)
 
-  const selected = await redisDriver
-    .command(
-      conn,
-      0,
-      parseRedisCommand('SELECT 1').map((b) => b),
-      { readOnly: false },
-    )
-    .then(
-      () => 'ran',
-      (e) => e.message,
-    )
-  check('even a writable console refuses SELECT', /SELECT would leak/.test(selected), selected)
-  const multi = await redisDriver
-    .command(conn, 0, parseRedisCommand('BLPOP nothing 1'), { readOnly: false })
-    .then(
-      () => 'ran',
-      (e) => e.message,
-    )
-  check(
-    'even a writable console refuses blocking commands',
-    /blocks the shared connection/.test(multi),
-    multi,
+  const selected = await redisDriver.command(conn, 0, parseRedisCommand('SELECT 1')).then(
+    () => 'ran',
+    (e) => e.message,
   )
-  const wrote = await redisDriver.command(conn, 0, parseRedisCommand('SET probe:control 1'), {
-    readOnly: false,
-  })
   check(
-    'control: the same SET without readOnly does write',
-    wrote.t === 'text' && (await admin.get('probe:control')) === '1',
+    'the driver has no writable path: SELECT is refused',
+    /Pick the database/.test(selected),
+    selected,
   )
-  await redisDriver.command(conn, 0, parseRedisCommand('DEL probe:control'), { readOnly: false })
-  check('control cleanup restores the data', (await digest()) === before)
-  const onDb1 = await redisDriver.command(conn, 1, parseRedisCommand('DBSIZE'), { readOnly: true })
-  const onDb0 = await redisDriver.command(conn, 0, parseRedisCommand('DBSIZE'), { readOnly: true })
+  const blocking = await redisDriver.command(conn, 0, parseRedisCommand('BLPOP nothing 1')).then(
+    () => 'ran',
+    (e) => e.message,
+  )
+  check(
+    'blocking commands are refused by the driver',
+    /not on the read-only list/.test(blocking),
+    blocking,
+  )
+  const onDb1 = await redisDriver.command(conn, 1, parseRedisCommand('DBSIZE'))
+  const onDb0 = await redisDriver.command(conn, 0, parseRedisCommand('DBSIZE'))
   check(
     'one client per db: no db selection leaks between calls',
     onDb1.v === '3' && onDb0.v === '20017',
@@ -586,7 +923,7 @@ try {
   await redisDriver.dispose('bypass-redis')
   const burst = await Promise.all(
     Array.from({ length: 24 }, (_, i) =>
-      redisDriver.command(conn, i % 2, parseRedisCommand('DBSIZE'), { readOnly: true }),
+      redisDriver.command(conn, i % 2, parseRedisCommand('DBSIZE')),
     ),
   )
   check(
@@ -605,11 +942,175 @@ try {
     JSON.stringify(parsed('SET "a b" \'c d\' "x\\n\\t\\"y\\\\" "\\xe2\\x9c\\x93" \'it\\\'s\'')),
   )
   check('parser: single quotes keep backslashes literal', parsed("GET 'a\\nb'")[1] === 'a\\nb')
+  // the allowlist and the quoting, without Redis
+  const argv = (text) => parseRedisCommand(text)
+  const plan = (text) => planRedisReadOnly(argv(text))
+  const refusal = (text) => {
+    try {
+      plan(text)
+      return null
+    } catch (error) {
+      return error.message
+    }
+  }
+  check(
+    'limits: 1,000 items and 1 MiB',
+    REDIS_LIMITS.maxItems === 1000 && REDIS_LIMITS.maxBytes === 1048576,
+  )
+  check('plan: a small SCAN COUNT needs no probe', plan('SCAN 0 COUNT 1000').kind === 'allow')
+  check('plan: SCAN COUNT 1001 is refused', /above 1,000/.test(refusal('SCAN 0 COUNT 1001')))
+  check(
+    'plan: a MATCH pattern named COUNT is not a count',
+    plan('SCAN 0 MATCH COUNT COUNT 5').kind === 'allow',
+  )
+  check(
+    'plan: HSCAN reads COUNT after the key and cursor',
+    /above 1,000/.test(refusal('HSCAN h 0 NOVALUES COUNT 99999')),
+  )
+  check(
+    'plan: an explicit LRANGE inside the limit needs no probe',
+    plan('LRANGE k 0 999').kind === 'allow',
+  )
+  const lrange = plan('LRANGE k 0 -1')
+  check(
+    'plan: LRANGE 0 -1 asks for LLEN and decides on it',
+    lrange.kind === 'measure' &&
+      lrange.probes[0].argv.map(String).join(' ') === 'LLEN k' &&
+      lrange.verdict([1000]) === null &&
+      /1,001/.test(lrange.verdict([1001])),
+  )
+  check(
+    'plan: ZRANGE BYSCORE REV swaps min and max for ZCOUNT',
+    plan('ZRANGE z +inf -inf BYSCORE REV').probes[0].argv.map(String).join(' ') ===
+      'ZCOUNT z -inf +inf',
+  )
+  check(
+    'plan: ZREVRANGEBYLEX swaps for ZLEXCOUNT',
+    plan('ZREVRANGEBYLEX z + -').probes[0].argv.map(String).join(' ') === 'ZLEXCOUNT z - +',
+  )
+  check(
+    'plan: a LIMIT inside the limit replaces the probe',
+    plan('ZRANGEBYSCORE z -inf +inf LIMIT 5 10').kind === 'allow',
+  )
+  check(
+    'plan: LIMIT -1 means all, so it is probed',
+    plan('ZRANGEBYSCORE z -inf +inf LIMIT 0 -1').kind === 'measure',
+  )
+  check(
+    'plan: SINTER probes each SCARD',
+    plan('SINTER a b c').probes.length === 3 &&
+      /3,001/.test(plan('SINTER a b c').verdict([1000, 1000, 1001])),
+  )
+  check(
+    'plan: MGET probes each STRLEN and sums the bytes',
+    /bytes/.test(plan('MGET a b').verdict([600_000, 600_000])) &&
+      plan('MGET a b').verdict([1, 2]) === null,
+  )
+  check(
+    'plan: 1,001 MGET keys are refused before any probe',
+    /1,001 arguments/.test(
+      refusal(`MGET ${Array.from({ length: 1001 }, (_, i) => `k${i}`).join(' ')}`),
+    ),
+  )
+  check(
+    'plan: GET probes STRLEN, GETRANGE 0 99 needs none',
+    plan('GET k').probes[0].argv.map(String).join(' ') === 'STRLEN k' &&
+      plan('GETRANGE k 0 99').kind === 'allow',
+  )
+  check(
+    'plan: JSON.GET sizes the path with a MEMORY USAGE fallback',
+    (() => {
+      const p = plan('JSON.GET k $.a').probes[0]
+      return (
+        p.argv.map(String).join(' ') === 'JSON.DEBUG MEMORY k $.a' &&
+        p.fallback.map(String).join(' ') === 'MEMORY USAGE k'
+      )
+    })(),
+  )
+  check(
+    'plan: SORT_RO counts GET patterns',
+    /1,200/.test(plan('SORT_RO k LIMIT 0 600 GET a GET b').verdict?.([5000]) ?? 'no verdict'),
+  )
+  check(
+    'plan: XREAD COUNT is per stream',
+    plan('XREAD COUNT 400 STREAMS a b 0 0').kind === 'allow' &&
+      plan('XREAD COUNT 600 STREAMS a b 0 0').kind === 'measure',
+  )
+  check('plan: XREAD BLOCK stays refused', /BLOCK/.test(refusal('XREAD BLOCK 5 STREAMS a $')))
+  check(
+    'plan: CONFIG is not on the list',
+    /not on the read-only list/.test(refusal('CONFIG GET maxmemory')),
+  )
+  check(
+    'plan: an empty argv is refused',
+    /empty/.test(
+      (() => {
+        try {
+          planRedisReadOnly([])
+        } catch (error) {
+          return error.message
+        }
+        return ''
+      })(),
+    ),
+  )
+  check(
+    'rangeCount follows Redis index math',
+    [
+      rangeCount(0, -1, 10) === 10,
+      rangeCount(-3, -1, 10) === 3,
+      rangeCount(5, 100, 10) === 5,
+      rangeCount(8, 2, 10) === 0,
+      rangeCount(20, 30, 10) === 0,
+      rangeCount(-100, 2, 10) === 3,
+      rangeCount(0, -1, 0) === 0,
+    ].every(Boolean),
+  )
+
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
+  const randomBytes = (n) =>
+    Buffer.from(Array.from({ length: n }, () => Math.floor(Math.random() * 256)))
+  let roundTrips = 0
+  for (let i = 0; i < 2000; i++) {
+    const bytes = randomBytes(i % 17)
+    const back = parseRedisCommand(`GET ${quoteRedisArg(bytes)}`)[1]
+    if (back !== undefined && same(back, bytes)) roundTrips++
+  }
+  check(
+    'quoting: 2,000 random byte strings parse back to the same bytes',
+    roundTrips === 2000,
+    roundTrips,
+  )
+  const every = Buffer.from(Array.from({ length: 256 }, (_, i) => i))
+  check(
+    'quoting: all 256 byte values round-trip',
+    same(parseRedisCommand(`GET ${quoteRedisArg(every)}`)[1], every),
+  )
+  const texts = [
+    '',
+    ' ',
+    '"',
+    '\\',
+    '\\x41',
+    'a"b',
+    "it's",
+    'tab\t',
+    'nl\n',
+    '日本語 "x"',
+    '\x00\x1f\x7f',
+    '😀',
+  ]
+  check(
+    'quoting: strings parse back to their UTF-8 bytes',
+    texts.every((t) => same(parseRedisCommand(`GET ${quoteRedisArg(t)}`)[1], Buffer.from(t))),
+  )
 } finally {
   store.exec(`DELETE FROM connections WHERE id LIKE 'rmcp-%'`)
   await client.close()
   admin.disconnect()
+  if (LIMIT_KEYS.length > 0) await admin2.del(...LIMIT_KEYS)
   admin1.disconnect()
+  admin2.disconnect()
 }
 console.log(`${failures} FAILED, ${passes} passed`)
 process.exit(failures ? 1 : 0)
