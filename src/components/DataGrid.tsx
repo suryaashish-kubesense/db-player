@@ -182,7 +182,11 @@ export function DataGrid({
             role="columnheader"
             tabIndex={onSortChange ? 0 : undefined}
             aria-sort={
-              sort?.column !== c.name ? 'none' : sort.direction === 'asc' ? 'ascending' : 'descending'
+              sort?.column !== c.name
+                ? 'none'
+                : sort.direction === 'asc'
+                  ? 'ascending'
+                  : 'descending'
             }
             {...stylex.props(styles.headCell)}
             onClick={() => onSortChange?.(c.name)}

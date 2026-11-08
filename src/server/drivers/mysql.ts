@@ -112,7 +112,11 @@ async function run(
           truncated,
           ...(affectedRows === undefined ? {} : { affectedRows }),
         })
-      const query = (conn.connection as unknown as CoreConnection).query({ sql, values: params, rowsAsArray: true })
+      const query = (conn.connection as unknown as CoreConnection).query({
+        sql,
+        values: params,
+        rowsAsArray: true,
+      })
       query.on('fields', (f: FieldPacket[] | undefined) => {
         fields = f
       })
