@@ -90,7 +90,7 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
   }
 }
 
-/** A pooled connection keeps its `USE`, so a session that picks a database must not go back unreset. */
+/** User SQL can change the session (`USE`, `SET`), so its connection is destroyed instead of returning to the pool. */
 type Session = { use: string | undefined; discard: boolean }
 
 async function run(
@@ -235,7 +235,7 @@ export const mysqlDriver: Driver = {
 
   query(conn, sql, { database, limit }) {
     const use = database ?? (conn.database || undefined)
-    return run(getPool(conn), sql, undefined, limit, { use, discard: !conn.database })
+    return run(getPool(conn), sql, undefined, limit, { use, discard: true })
   },
 
   async selectRows(conn, ref, opts) {

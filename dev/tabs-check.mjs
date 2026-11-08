@@ -584,6 +584,32 @@ try {
     consoleErrors.slice(errorsBefore).join(' | '),
   )
 
+  // ---------- USE in user SQL does not leak into the pool ----------
+  await openSql('tabs-mysql-a')
+  const [useResponse] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/_serverFn/')),
+    runSql('USE tabs_probe'),
+  ])
+  await settle(500)
+  const idleInProbe = mysql(
+    "SELECT COUNT(*) FROM information_schema.processlist WHERE db = 'tabs_probe' AND command = 'Sleep'",
+  )
+  check(
+    'a connection that ran USE in user SQL is not left idle in the pool',
+    useResponse.ok() && idleInProbe === '0',
+    `status ${useResponse.status()}, idle ${idleInProbe}`,
+  )
+  await tabNamed('orders', 'tabs-mysql-a').click()
+  await pane.getByRole('columnheader', { name: 'total' }).waitFor()
+  await page.getByRole('button', { name: 'Refresh rows' }).click()
+  await settle(1000)
+  check(
+    'rows still load from the configured database after USE in user SQL',
+    useResponse.ok() &&
+      (await pane.getByRole('columnheader', { name: 'total' }).count()) === 1 &&
+      (await pane.locator('[data-row]').count()) === 4,
+  )
+
   // ---------- close everything ----------
   await tabEls.nth(0).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Close all' }).click()
