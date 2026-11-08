@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { redisDbLabel } from '~/lib/redis'
+import { redisDbLabel, redisDbOf } from '~/lib/redis'
 import {
   isRedisKind,
   type ConnectionSummary,
@@ -55,7 +55,7 @@ export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
     detail: (tab, { connection }) =>
       `${connection?.name ?? 'Deleted connection'} / ${
         connection && isRedisKind(connection.kind)
-          ? redisDbLabel(Number(tab.target.database ?? connection.database ?? 0))
+          ? redisDbLabel(redisDbOf(tab.target.database ?? connection.database))
           : (tab.target.database ?? connection?.database ?? 'default database')
       }`,
     duplicable: true,

@@ -5,11 +5,9 @@ import {
   folderInputSchema,
   newTabTargetSchema,
   tabIdSchema,
-  REDIS_MAX_DB_INDEX,
   type Connection,
 } from '~/lib/types'
-import { REDIS_PAGE_SIZE, type RedisCommandResult } from '~/lib/redis'
-import { defaultDb } from './drivers/redis'
+import { REDIS_PAGE_SIZE, redisDbSchema, type RedisCommandResult } from '~/lib/redis'
 import {
   disposeConnection,
   redisDriverFor,
@@ -34,8 +32,6 @@ function driverFor(connectionId: string) {
 function redisFor(connectionId: string) {
   return redisDriverFor(store.getConnection(connectionId))
 }
-
-const redisDb = z.number().int().min(0).max(REDIS_MAX_DB_INDEX)
 
 export const getFolders = createServerFn({ method: 'GET' }).handler(() => store.listFolders())
 
@@ -211,7 +207,7 @@ export const getRedisKeys = createServerFn({ method: 'GET' })
   .validator(
     z.object({
       connectionId: z.string(),
-      database: redisDb,
+      database: redisDbSchema,
       pattern: z.string(),
       cursor: z.string().nullable(),
     }),
@@ -229,7 +225,7 @@ export const getRedisValue = createServerFn({ method: 'GET' })
   .validator(
     z.object({
       connectionId: z.string(),
-      database: redisDb,
+      database: redisDbSchema,
       key: z.string(),
       cursor: z.string().nullable(),
     }),
@@ -246,17 +242,15 @@ export const getRedisCommandNames = createServerFn({ method: 'GET' })
     return driver.commandNames(conn)
   })
 
-/** The console runs any command, as the SQL editor runs any statement. `database: null` is the connection's own. */
+/** The console runs the same read-only commands as MCP. */
 export const runRedisCommand = createServerFn({ method: 'POST' })
-  .validator(
-    z.object({ connectionId: z.string(), database: redisDb.nullable(), command: z.string() }),
-  )
+  .validator(z.object({ connectionId: z.string(), database: redisDbSchema, command: z.string() }))
   .handler(async ({ data }): Promise<RedisCommandResult> => {
     const { conn, driver } = redisFor(data.connectionId)
     try {
       const argv = parseRedisCommand(data.command)
       const started = performance.now()
-      const reply = await driver.command(conn, data.database ?? defaultDb(conn), argv, {
+      const reply = await driver.command(conn, data.database, argv, {
         readOnly: false,
       })
       return { ok: true, reply, elapsedMs: Math.round(performance.now() - started) }

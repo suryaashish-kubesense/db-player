@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { useSidebarMutations } from '~/lib/mutations'
+import { parseRedisDb } from '~/lib/redis'
 import {
   DB_KINDS,
   DB_KIND_INFO,
@@ -139,7 +140,7 @@ export function ConnectionDialog({
                     }
                     const database = form.getFieldValue('database')
                     if (isRedisKind(kind) && !database) form.setFieldValue('database', '0')
-                    if (!isRedisKind(kind) && database !== null && /^\d*$/.test(database))
+                    if (!isRedisKind(kind) && database !== null && parseRedisDb(database) !== null)
                       form.setFieldValue('database', null)
                   }}
                 />

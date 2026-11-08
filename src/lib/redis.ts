@@ -1,4 +1,34 @@
+import { z } from 'zod'
+
 /** Wire shapes shared by the Redis driver, the server functions and the UI. */
+
+export const REDIS_MAX_DB_INDEX = 9999
+
+/** A db index Redis can open. Only `parseRedisDb` and `redisDbSchema` make one. */
+export type RedisDb = number & { readonly __brand: 'RedisDb' }
+
+/**
+ * The one place a db index comes in from text, the `database` column or an MCP argument.
+ * Decimal digits only, 0 to 9999. `formatRedisDb` is its inverse.
+ */
+export function parseRedisDb(text: string): RedisDb | null {
+  if (!/^\d+$/.test(text)) return null
+  const index = Number(text)
+  return index <= REDIS_MAX_DB_INDEX ? (index as RedisDb) : null
+}
+
+export const formatRedisDb = (db: RedisDb): string => String(db)
+
+export const redisDbMessage = `The db index must be a whole number from 0 to ${REDIS_MAX_DB_INDEX}.`
+
+/** The db a connection or tab opens with: its `database` text, db 0 when empty or unusable. */
+export const redisDbOf = (database: string | null | undefined): RedisDb =>
+  (database ? parseRedisDb(database) : null) ?? (0 as RedisDb)
+
+export const redisDbSchema = z.custom<RedisDb>(
+  (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= REDIS_MAX_DB_INDEX,
+  redisDbMessage,
+)
 
 /** A key or value as the UI shows it. `text` is the UTF-8 decoding, or lowercase hex when `binary`. */
 export type RedisText = { text: string; binary: boolean }
@@ -6,11 +36,11 @@ export type RedisText = { text: string; binary: boolean }
 /** Keys can be binary, so `b64` carries the exact bytes and `label` is what the UI displays. */
 export type RedisKey = { b64: string; label: string; binary: boolean }
 
-export type RedisDatabase = { index: number; keys: number }
+export type RedisDatabase = { index: RedisDb; keys: number }
 
 export type RedisDatabases = {
   /** The connection's default db index. */
-  defaultIndex: number
+  defaultIndex: RedisDb
   /** How many dbs the server has, 16 when `CONFIG GET databases` is denied. */
   count: number
   /** Only dbs that hold keys, plus the default one. */
@@ -88,7 +118,7 @@ export const REDIS_PAGE_SIZE = 200
 /** Strings and JSON documents longer than this come back cut, so one key cannot freeze the page. */
 export const REDIS_VALUE_CAP = 256 * 1024
 
-export function redisDbLabel(index: number): string {
+export function redisDbLabel(index: RedisDb): string {
   return `db${index}`
 }
 

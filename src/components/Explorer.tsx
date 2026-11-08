@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { errorMessage } from '~/lib/format'
+import type { RedisDb } from '~/lib/redis'
 import { databasesQuery, tablesQuery } from '~/lib/queries'
 import { isRedisKind, type ConnectionSummary } from '~/lib/types'
 import { ExplorerFrame, explorerStyles } from './ExplorerFrame'
@@ -57,7 +58,7 @@ export function Explorer({
 }: {
   connection: ConnectionSummary
   activeTable: ActiveTable | null
-  activeRedisDb: number | null
+  activeRedisDb: RedisDb | null
 }) {
   return isRedisKind(connection.kind) ? (
     <RedisExplorer connection={connection} activeDatabase={activeRedisDb} />

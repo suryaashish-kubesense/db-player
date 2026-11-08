@@ -3,7 +3,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { redisDatabasesQuery } from '~/lib/queries'
-import { redisDbLabel } from '~/lib/redis'
+import { parseRedisDb, redisDbLabel, type RedisDb } from '~/lib/redis'
 import type { ConnectionSummary } from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { color, font, fontSize, space } from '../../tokens.stylex'
@@ -29,14 +29,14 @@ export function RedisExplorer({
   activeDatabase,
 }: {
   connection: ConnectionSummary
-  activeDatabase: number | null
+  activeDatabase: RedisDb | null
 }) {
   const actions = useWorkspaceActions()
   const qc = useQueryClient()
   const databases = useQuery(redisDatabasesQuery(connection.id))
   const [index, setIndex] = useState('')
   const count = databases.data?.count
-  const typed = index === '' ? null : Number(index)
+  const typed = parseRedisDb(index)
   const valid = typed !== null && (count === undefined || typed < count)
 
   const openTyped = () => {

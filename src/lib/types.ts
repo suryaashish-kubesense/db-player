@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { parseRedisDb, redisDbMessage, redisDbSchema, type RedisDb } from './redis'
 
 export const DB_KINDS = ['mysql', 'clickhouse', 'redis'] as const
 export type DbKind = (typeof DB_KINDS)[number]
@@ -55,8 +56,6 @@ export const folderInputSchema = z.object({
 })
 export type FolderInput = z.infer<typeof folderInputSchema>
 
-export const REDIS_MAX_DB_INDEX = 9999
-
 /** Redis reuses `user` as the optional ACL user and `database` as the default db index ("0"). */
 export const connectionInputSchema = z
   .object({
@@ -75,13 +74,8 @@ export const connectionInputSchema = z
       if (!v.user) ctx.addIssue({ code: 'custom', path: ['user'], message: 'User is required' })
       return
     }
-    const index = v.database ? Number(v.database) : 0
-    if (!/^\d*$/.test(v.database ?? '') || index > REDIS_MAX_DB_INDEX)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['database'],
-        message: `Database index must be a whole number from 0 to ${REDIS_MAX_DB_INDEX}`,
-      })
+    if (v.database && parseRedisDb(v.database) === null)
+      ctx.addIssue({ code: 'custom', path: ['database'], message: redisDbMessage })
   })
 export type ConnectionInput = z.infer<typeof connectionInputSchema>
 
@@ -144,7 +138,7 @@ export type SqlTarget = {
 }
 export type TableTarget = { kind: 'table'; connectionId: string; database: string; table: string }
 /** One tab per Redis database: its key browser. The console is an `SqlTarget` on a Redis connection. */
-export type RedisKeysTarget = { kind: 'redis-keys'; connectionId: string; database: number }
+export type RedisKeysTarget = { kind: 'redis-keys'; connectionId: string; database: RedisDb }
 export type TabTarget = SqlTarget | TableTarget | RedisKeysTarget
 /** What a caller asks to open; the server assigns the SQL serial. */
 export type NewTabTarget = Omit<SqlTarget, 'serial'> | TableTarget | RedisKeysTarget
@@ -178,6 +172,6 @@ export const newTabTargetSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('redis-keys'),
     connectionId: z.string().min(1),
-    database: z.number().int().min(0).max(REDIS_MAX_DB_INDEX),
+    database: redisDbSchema,
   }),
 ])

@@ -6,6 +6,7 @@ import { redisValueQuery } from '~/lib/queries'
 import {
   REDIS_VALUE_CAP,
   formatTtl,
+  type RedisDb,
   type RedisKey,
   type RedisPaged,
   type RedisText,
@@ -287,7 +288,7 @@ export function RedisValueView({
   redisKey,
 }: {
   connectionId: string
-  database: number
+  database: RedisDb
   redisKey: RedisKey
 }) {
   const qc = useQueryClient()

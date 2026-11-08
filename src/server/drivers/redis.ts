@@ -2,7 +2,10 @@ import { Redis } from 'ioredis'
 import {
   REDIS_PAGE_SIZE,
   REDIS_VALUE_CAP,
+  parseRedisDb,
+  redisDbOf,
   type RedisDatabases,
+  type RedisDb,
   type RedisKey,
   type RedisKeyPage,
   type RedisReply,
@@ -85,14 +88,8 @@ function normalizeReply(value: unknown, budget = { left: NODE_BUDGET }): RedisRe
   return { t: 'text', v: JSON.stringify(value), binary: false }
 }
 
-type Pooled = { key: string; clients: Map<number, Promise<Redis>> }
+type Pooled = { key: string; clients: Map<RedisDb, Promise<Redis>> }
 const pools = new Map<string, Pooled>()
-
-/** The db index a connection opens with: its `database` field, `0` when empty. */
-export function defaultDb(conn: Connection): number {
-  const n = Number(conn.database)
-  return conn.database && Number.isInteger(n) && n >= 0 ? n : 0
-}
 
 /** A failed connect rejects with a bare "Connection is closed.", so the error event's reason is kept to replace it. */
 const lastErrors = new WeakMap<Redis, Error>()
@@ -116,7 +113,7 @@ function createClient(conn: Connection): Redis {
 }
 
 /** One client per connection and db. Each client selects its db once (ioredis re-selects it after a reconnect), and `SELECT` is refused everywhere, so no call can change another's db. Concurrent callers share one pending connect, so none can run before the select. */
-async function clientFor(conn: Connection, db: number): Promise<Redis> {
+async function clientFor(conn: Connection, db: RedisDb): Promise<Redis> {
   const key = fingerprint([conn.host, conn.port, conn.user, conn.password, conn.secure])
   let pooled = pools.get(conn.id)
   if (pooled && pooled.key !== key) {
@@ -136,7 +133,7 @@ async function clientFor(conn: Connection, db: number): Promise<Redis> {
   return connectClient(pooled, conn, db)
 }
 
-function connectClient(pooled: Pooled, conn: Connection, db: number): Promise<Redis> {
+function connectClient(pooled: Pooled, conn: Connection, db: RedisDb): Promise<Redis> {
   const client = createClient(conn)
   const ready = (async () => {
     try {
@@ -218,7 +215,7 @@ type KeyOptions = { cursor: string | null }
 
 export const redisDriver = {
   async test(conn: Connection): Promise<{ version: string }> {
-    const client = await clientFor(conn, defaultDb(conn))
+    const client = await clientFor(conn, redisDbOf(conn.database))
     const info = parseInfo(str(await call(client, 'INFO', 'server')))
     const valkey = info.get('valkey_version')
     const redis = info.get('redis_version') ?? 'unknown'
@@ -226,7 +223,7 @@ export const redisDriver = {
   },
 
   async listDatabases(conn: Connection): Promise<RedisDatabases> {
-    const defaultIndex = defaultDb(conn)
+    const defaultIndex = redisDbOf(conn.database)
     const client = await clientFor(conn, defaultIndex)
     const [config, keyspace] = await Promise.all([
       call(client, 'CONFIG', 'GET', 'databases').catch(() => null),
@@ -234,11 +231,11 @@ export const redisDriver = {
     ])
     const configured = Array.isArray(config) ? num(config[1]) : 0
     const count = configured > 0 ? configured : DEFAULT_DB_COUNT
-    const withKeys = new Map<number, number>()
+    const withKeys = new Map<RedisDb, number>()
     for (const [name, value] of parseInfo(str(keyspace))) {
-      const index = /^db(\d+)$/.exec(name)?.[1]
+      const index = parseRedisDb(/^db(\d+)$/.exec(name)?.[1] ?? '')
       const keys = /keys=(\d+)/.exec(value)?.[1]
-      if (index !== undefined && keys !== undefined) withKeys.set(Number(index), Number(keys))
+      if (index !== null && keys !== undefined) withKeys.set(index, Number(keys))
     }
     if (!withKeys.has(defaultIndex)) withKeys.set(defaultIndex, 0)
     const databases = [...withKeys]
@@ -249,7 +246,7 @@ export const redisDriver = {
 
   async scanKeys(
     conn: Connection,
-    db: number,
+    db: RedisDb,
     opts: { pattern: string; cursor: string | null; count: number },
   ): Promise<RedisKeyPage> {
     const client = await clientFor(conn, db)
@@ -287,7 +284,7 @@ export const redisDriver = {
 
   async readKey(
     conn: Connection,
-    db: number,
+    db: RedisDb,
     keyB64: string,
     { cursor }: KeyOptions,
   ): Promise<RedisValue> {
@@ -422,7 +419,7 @@ export const redisDriver = {
    */
   async command(
     conn: Connection,
-    db: number,
+    db: RedisDb,
     argv: Buffer[],
     opts: { readOnly: boolean },
   ): Promise<RedisReply> {
@@ -444,7 +441,7 @@ export const redisDriver = {
 
   /** Command names for autocomplete, `[]` when the server refuses `COMMAND LIST`. */
   async commandNames(conn: Connection): Promise<string[]> {
-    const client = await clientFor(conn, defaultDb(conn))
+    const client = await clientFor(conn, redisDbOf(conn.database))
     try {
       const names = (await call(client, 'COMMAND', 'LIST')) as Buffer[]
       return names.map((n) => n.toString()).filter((n) => !n.includes('|'))

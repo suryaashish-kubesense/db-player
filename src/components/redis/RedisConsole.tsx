@@ -4,7 +4,13 @@ import { useDebouncer } from '@tanstack/react-pacer'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorMessage } from '~/lib/format'
 import { redisCommandNamesQuery, redisDatabasesQuery } from '~/lib/queries'
-import { redisDbLabel, type RedisCommandResult } from '~/lib/redis'
+import {
+  formatRedisDb,
+  redisDbLabel,
+  redisDbOf,
+  type RedisCommandResult,
+  type RedisDb,
+} from '~/lib/redis'
 import { COMMON_REDIS_COMMANDS, READ_ONLY_HINT, formatReply } from '~/lib/redisCommands'
 import type { ConnectionSummary, TabOf } from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
@@ -109,7 +115,7 @@ const styles = stylex.create({
   suggestionActive: { backgroundColor: color.active },
 })
 
-type Entry = { id: number; database: number; command: string; result: RedisCommandResult }
+type Entry = { id: number; database: RedisDb; command: string; result: RedisCommandResult }
 
 function Reply({ entry }: { entry: Entry }) {
   const { result } = entry
@@ -131,12 +137,10 @@ export function RedisConsole({
   const actions = useWorkspaceActions()
   const databases = useQuery(redisDatabasesQuery(connection.id))
   const serverNames = useQuery(redisCommandNamesQuery(connection.id)).data
-  const current = tab.target.database ?? connection.database ?? '0'
-  const options = [
-    ...new Set([current, ...(databases.data?.databases ?? []).map((d) => String(d.index))]),
-  ]
-    .toSorted((a, b) => Number(a) - Number(b))
-    .map((d) => ({ value: d, label: redisDbLabel(Number(d)) }))
+  const current = redisDbOf(tab.target.database ?? connection.database)
+  const options = [...new Set([current, ...(databases.data?.databases ?? []).map((d) => d.index)])]
+    .toSorted((a, b) => a - b)
+    .map((d) => ({ value: formatRedisDb(d), label: redisDbLabel(d) }))
 
   const [text, setText] = useState(tab.sql)
   const [entries, setEntries] = useState<Entry[]>([])
@@ -181,7 +185,7 @@ export function RedisConsole({
           ...all,
           {
             id: nextId.current++,
-            database: vars.data.database ?? 0,
+            database: vars.data.database,
             command: vars.data.command,
             result,
           },
@@ -202,7 +206,7 @@ export function RedisConsole({
           ...all,
           {
             id: nextId.current++,
-            database: vars.data.database ?? 0,
+            database: vars.data.database,
             command: vars.data.command,
             result: { ok: false as const, error: errorMessage(error) },
           },
@@ -213,7 +217,7 @@ export function RedisConsole({
   const submit = () => {
     const command = text.trim()
     if (!command || run.isPending) return
-    run.mutate({ data: { connectionId: connection.id, database: Number(current), command } })
+    run.mutate({ data: { connectionId: connection.id, database: current, command } })
     edit('')
     inputRef.current?.focus()
   }
@@ -266,7 +270,7 @@ export function RedisConsole({
         <div {...stylex.props(styles.picker)}>
           <Select
             ariaLabel="Database"
-            value={current}
+            value={formatRedisDb(current)}
             options={options}
             onValueChange={(next) => void actions.setDatabase(tab.id, next)}
           />
@@ -317,7 +321,7 @@ export function RedisConsole({
           autoFocus
           inputRef={inputRef}
           aria-label="Redis command"
-          placeholder={`${redisDbLabel(Number(current))}> command`}
+          placeholder={`${redisDbLabel(current)}> command`}
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"

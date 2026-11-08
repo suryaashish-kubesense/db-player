@@ -5,7 +5,13 @@ import * as stylex from '@stylexjs/stylex'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { redisDatabasesQuery, redisKeysQuery } from '~/lib/queries'
-import { formatTtl, redisDbLabel, type RedisKey, type RedisKeyEntry } from '~/lib/redis'
+import {
+  formatTtl,
+  redisDbLabel,
+  type RedisDb,
+  type RedisKey,
+  type RedisKeyEntry,
+} from '~/lib/redis'
 import { color, duration, ease, font, fontSize, media, size, space } from '../../tokens.stylex'
 import { EmptyState } from '../EmptyState'
 import { PendingPane } from '../PendingPane'
@@ -134,7 +140,7 @@ function KeyList({
   onSelect,
 }: {
   connectionId: string
-  database: number
+  database: RedisDb
   pattern: string
   selected: RedisKey | null
   onSelect: (key: RedisKey) => void
@@ -234,7 +240,7 @@ export function RedisKeysView({
   database,
 }: {
   connectionId: string
-  database: number
+  database: RedisDb
 }) {
   const qc = useQueryClient()
   const [patternText, setPatternText] = useState('*')

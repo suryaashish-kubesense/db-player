@@ -2,10 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import type { RedisReply } from '~/lib/redis'
+import { parseRedisDb, redisDbMessage, redisDbOf, type RedisReply } from '~/lib/redis'
 import { isRedisKind, type Cell, type Connection, type QueryResult } from '~/lib/types'
 import { redisDriver } from './drivers'
-import { defaultDb } from './drivers/redis'
 import { parseRedisCommand, RedisCommandError } from './redisCommand'
 import { RedisReadOnlyViolation } from './redisReadonly'
 import { ReadOnlyViolation, runReadOnlyQuery } from './readonly'
@@ -92,9 +91,9 @@ function formatReply(reply: RedisReply): string {
 }
 
 async function runRedis(conn: Connection, database: string | undefined, command: string) {
-  const index = database === undefined ? defaultDb(conn) : Number(database)
-  if (!Number.isInteger(index) || index < 0)
-    throw new Error('For a Redis connection, database is the db index, such as 0.')
+  const index = database === undefined ? redisDbOf(conn.database) : parseRedisDb(database)
+  if (index === null)
+    throw new Error(`For a Redis connection, database is a db index. ${redisDbMessage}`)
   const reply = await redisDriver.command(conn, index, parseRedisCommand(command), {
     readOnly: true,
   })

@@ -19,6 +19,7 @@ import {
   getTables,
   getWorkspace,
 } from '~/server/fns'
+import type { RedisDb } from './redis'
 import { isRedisKind, type OrderBy, type Workspace } from './types'
 
 export const foldersQuery = () =>
@@ -127,7 +128,7 @@ export async function prefetchCatalog(qc: QueryClient, connectionId: string): Pr
     : qc.prefetchQuery(databasesQuery(connectionId)))
 }
 
-export const redisKeysQuery = (connectionId: string, database: number, pattern: string) =>
+export const redisKeysQuery = (connectionId: string, database: RedisDb, pattern: string) =>
   infiniteQueryOptions({
     queryKey: ['redisKeys', connectionId, database, pattern],
     queryFn: ({ pageParam }) =>
@@ -138,7 +139,7 @@ export const redisKeysQuery = (connectionId: string, database: number, pattern: 
     ...TAB_DATA,
   })
 
-export const redisValueQuery = (connectionId: string, database: number, key: string) =>
+export const redisValueQuery = (connectionId: string, database: RedisDb, key: string) =>
   infiniteQueryOptions({
     queryKey: ['redisValue', connectionId, database, key],
     queryFn: ({ pageParam }) =>

@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { formatRedisDb, redisDbOf } from '~/lib/redis'
 import type {
   Connection,
   ConnectionInput,
@@ -267,7 +268,7 @@ function toTarget(r: TabRow): TabTarget {
         table: r.table_name ?? '',
       }
     case 'redis-keys':
-      return { kind: 'redis-keys', connectionId: r.connection_id, database: Number(r.database) }
+      return { kind: 'redis-keys', connectionId: r.connection_id, database: redisDbOf(r.database) }
     default:
       return {
         kind: 'sql',
@@ -373,7 +374,7 @@ export function openTab(
         id,
         target.kind,
         target.connectionId,
-        target.kind === 'redis-keys' ? String(target.database) : target.database,
+        target.kind === 'redis-keys' ? formatRedisDb(target.database) : target.database,
         target.kind === 'table' ? target.table : null,
         serial,
         target.kind === 'sql' ? opts.sql : '',
