@@ -174,7 +174,7 @@ export const clickhouseDriver: Driver = {
          FROM system.columns
         WHERE database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema')
            OR database = {def:String}
-        ORDER BY database, table, position
+        ORDER BY database = {def:String} DESC, database, table, position
         LIMIT ${SQL_SCHEMA_ROW_CAP}`,
       { def: defaultDatabase },
     )

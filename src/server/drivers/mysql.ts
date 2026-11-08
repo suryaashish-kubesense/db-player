@@ -218,9 +218,9 @@ export const mysqlDriver: Driver = {
          FROM information_schema.columns
         WHERE table_schema NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema')
            OR table_schema = ?
-        ORDER BY table_schema, table_name, ordinal_position
+        ORDER BY table_schema = ? DESC, table_schema, table_name, ordinal_position
         LIMIT ${SQL_SCHEMA_ROW_CAP}`,
-      [conn.database ?? ''],
+      [conn.database ?? '', conn.database ?? ''],
     )
     return { defaultDatabase: conn.database || null, schema: groupColumns(rows) }
   },
