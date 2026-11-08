@@ -11,7 +11,7 @@ import {
 import { workspaceQuery } from './queries'
 import type { NewTabTarget, Tab, TabId, TabOf, Workspace } from './types'
 
-const EMPTY: Workspace = { tabs: [], activeTabId: null }
+const EMPTY: Workspace = { tabs: [], activeTabId: null, revision: 0 }
 
 export function useWorkspace(): Workspace {
   return useQuery(workspaceQuery()).data ?? EMPTY

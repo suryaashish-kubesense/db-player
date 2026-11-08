@@ -630,6 +630,80 @@ try {
       (await pane.locator('[data-row]').count()) === 4,
   )
 
+  // ---------- a stale workspace refetch cannot overwrite a newer publication ----------
+  const dbRevision = () => store.prepare('SELECT revision FROM workspace').get().revision
+  const revisionBefore = dbRevision()
+  store
+    .prepare(
+      `INSERT OR REPLACE INTO connections (id, folder_id, name, kind, host, port, user, password, database, secure)
+       VALUES ('tabs-del2', 'tabs-fa', 'tabs-doomed-2', 'mysql', '127.0.0.1', 33306, 'root', 'root', 'shop', 0)`,
+    )
+    .run()
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  const workspaceGets = []
+  let release
+  const released = new Promise((resolve) => (release = resolve))
+  let holding = false
+  await page.route('**/_serverFn/**', async (route) => {
+    const request = route.request()
+    const id = request.url().split('/_serverFn/')[1]?.split('?')[0] ?? ''
+    let name = ''
+    try {
+      name = JSON.parse(Buffer.from(id, 'base64url').toString()).export
+    } catch {}
+    if (!holding || request.method() !== 'GET' || !name.startsWith('getWorkspace_'))
+      return route.continue()
+    const response = await route.fetch()
+    workspaceGets.push(dbRevision())
+    await released
+    await route.fulfill({ response })
+  })
+  holding = true
+  await page.getByRole('button', { name: 'Actions for tabs-doomed-2' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete connection' }).click()
+  for (let i = 0; i < 40 && workspaceGets.length === 0; i++) await settle(100)
+  check('the connection delete triggers a workspace refetch', workspaceGets.length === 1)
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  const racedBefore = await tabEls.count()
+  await openTable('tabs-mysql-a', 'keyless_log')
+  const racedTab = urlTab()
+  await settle(300)
+  check(
+    'a tab opened while that refetch is in flight is saved',
+    dbTabs().some((t) => t.id === racedTab),
+  )
+  holding = false
+  release()
+  await settle(800)
+  const racedIds = await page
+    .getByRole('tablist', { name: 'Open tabs' })
+    .evaluate((el) => el.querySelectorAll('[role=tab]').length)
+  check(
+    'the new tab survives the stale refetch landing after it',
+    racedIds === dbTabs().length &&
+      (await tabEls.count()) === racedBefore + 1 &&
+      (await activeIndex()) >= 0 &&
+      urlTab() === racedTab,
+    `ui ${racedIds}, store ${dbTabs().length}, url ${urlTab()}`,
+  )
+  check(
+    'the held snapshot was read before the new tab was saved',
+    workspaceGets[0] < dbRevision(),
+    `held at ${workspaceGets[0]}, store ${dbRevision()}`,
+  )
+  await page.unroute('**/_serverFn/**')
+  check('workspace revision grew across the writes', dbRevision() > revisionBefore + 1)
+  const revisionMid = dbRevision()
+  await openSql('tabs-mysql-a')
+  await settle(300)
+  check('opening a tab bumps the revision', dbRevision() > revisionMid)
+  const revisionOpen = dbRevision()
+  await page.keyboard.press('Alt+KeyW')
+  await settle(500)
+  check('closing a tab bumps the revision', dbRevision() > revisionOpen)
+
   // ---------- close everything ----------
   await tabEls.nth(0).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Close all' }).click()

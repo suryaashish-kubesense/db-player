@@ -63,7 +63,27 @@ function open(): DatabaseSync {
     );
     INSERT OR IGNORE INTO workspace (id, active_tab_id) VALUES (1, NULL);
   `)
+  migrateWorkspaceRevision(db)
   return db
+}
+
+/**
+ * `workspace.revision` counts every change to the tabs or the active tab, so a client can tell which
+ * of two snapshots is newer. Triggers bump it, so no writer can forget and a new one is covered.
+ */
+function migrateWorkspaceRevision(d: DatabaseSync): void {
+  const columns = d.prepare('PRAGMA table_info(workspace)').all() as { name: string }[]
+  if (!columns.some((c) => c.name === 'revision'))
+    d.exec('ALTER TABLE workspace ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
+  const bump = 'UPDATE workspace SET revision = revision + 1 WHERE id = 1;'
+  d.exec(`
+    CREATE TRIGGER IF NOT EXISTS tabs_revision_insert AFTER INSERT ON tabs BEGIN ${bump} END;
+    CREATE TRIGGER IF NOT EXISTS tabs_revision_update AFTER UPDATE ON tabs BEGIN ${bump} END;
+    CREATE TRIGGER IF NOT EXISTS tabs_revision_delete AFTER DELETE ON tabs BEGIN ${bump} END;
+    CREATE TRIGGER IF NOT EXISTS workspace_revision_active
+      AFTER UPDATE OF active_tab_id ON workspace
+      BEGIN ${bump} END;
+  `)
 }
 
 type FolderRow = { id: string; name: string; color: string; position: number }
@@ -257,6 +277,13 @@ function readActive(): TabId | null {
   return row.id as TabId | null
 }
 
+function readRevision(): number {
+  const row = open().prepare('SELECT revision FROM workspace WHERE id = 1').get() as {
+    revision: number
+  }
+  return row.revision
+}
+
 function writeActive(id: TabId | null): void {
   open().prepare('UPDATE workspace SET active_tab_id = ? WHERE id = 1').run(id)
 }
@@ -270,7 +297,7 @@ export function getWorkspace(): Workspace {
   const tabs = listTabs()
   const active = readActive()
   const activeTabId = tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? null)
-  return { tabs, activeTabId }
+  return { tabs, activeTabId, revision: readRevision() }
 }
 
 const sameTable = (a: TabTarget, b: NewTabTarget) =>
