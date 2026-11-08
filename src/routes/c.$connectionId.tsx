@@ -6,9 +6,8 @@ import { Explorer } from '~/components/Explorer'
 import { connectionsQuery, databasesQuery } from '~/lib/queries'
 
 export const Route = createFileRoute('/c/$connectionId')({
-  loader: async ({ context, params }) => {
-    void context.queryClient.prefetchQuery(databasesQuery(params.connectionId))
-  },
+  loader: ({ context, params }) =>
+    context.queryClient.prefetchQuery(databasesQuery(params.connectionId)),
   component: ConnectionLayout,
 })
 
