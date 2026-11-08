@@ -30,38 +30,6 @@ const xread: Rule = (argv) => {
   return null
 }
 
-const SECRET_PARAMETERS = [
-  'requirepass',
-  'masterauth',
-  'masteruser',
-  'tls-key-file-pass',
-  'tls-client-key-file-pass',
-]
-
-const globToRegExp = (glob: string): RegExp | null =>
-  /[[\\]/.test(glob)
-    ? null
-    : new RegExp(
-        `^${glob
-          .replace(/[.+^${}()|]/g, '\\$&')
-          .replace(/\*/g, '.*')
-          .replace(/\?/g, '.')}$`,
-        'i',
-      )
-
-/** CONFIG GET can read the server's own passwords, which a read-only caller has no business seeing. */
-const configGet: Rule = (argv) => {
-  const sub = withSubcommand('GET')(argv)
-  if (sub) return sub
-  for (const arg of argv.slice(2)) {
-    const pattern = globToRegExp(arg.toString('latin1'))
-    if (pattern === null) return 'CONFIG GET patterns with [ ] or \\ are not allowed.'
-    if (SECRET_PARAMETERS.some((p) => pattern.test(p)))
-      return 'CONFIG GET of a parameter that holds a password is not allowed.'
-  }
-  return null
-}
-
 const names = (list: string): string[] => list.split(/\s+/).filter(Boolean)
 
 /**
@@ -69,7 +37,8 @@ const names = (list: string): string[] => list.split(/\s+/).filter(Boolean)
  * It is a whitelist of commands, with sub-command rules where one name mixes reads and writes.
  * Everything else is refused: KEYS (use SCAN), SELECT, MULTI and EXEC, scripts of every kind
  * (EVAL_RO and FCALL_RO included), blocking and pub/sub commands, DUMP, SORT (it can STORE; use
- * SORT_RO), PFCOUNT (it can rewrite the sketch) and CLIENT.
+ * SORT_RO), PFCOUNT (it can rewrite the sketch), CLIENT, and CONFIG (GET reads passwords, and a
+ * Valkey server names them primaryauth and primaryuser). The console and MCP both run through it.
  */
 const RULES = new Map<string, Rule>([
   ...names(
@@ -88,10 +57,14 @@ const RULES = new Map<string, Rule>([
   ['OBJECT', withSubcommand('ENCODING', 'FREQ', 'IDLETIME', 'REFCOUNT')],
   ['MEMORY', withSubcommand('USAGE')],
   ['XINFO', withSubcommand('STREAM', 'GROUPS', 'CONSUMERS')],
-  ['CONFIG', configGet],
   ['COMMAND', withSubcommand('COUNT', 'INFO', 'DOCS')],
   ['XREAD', xread],
 ])
+
+const INSTEAD: Record<string, string> = {
+  KEYS: ' Use SCAN instead.',
+  SELECT: ' Pick the database in the tab, or pass database, instead.',
+}
 
 /** Throws a `RedisReadOnlyViolation` unless `argv` is a command on the read-only list. */
 export function assertRedisReadOnly(argv: Buffer[]): void {
@@ -100,7 +73,7 @@ export function assertRedisReadOnly(argv: Buffer[]): void {
   const rule = RULES.get(name)
   if (!rule) {
     throw new RedisReadOnlyViolation(
-      `${/^[A-Z][A-Z0-9._-]*$/.test(name) ? name : 'This command'} is not on the read-only list.${name === 'KEYS' ? ' Use SCAN instead.' : ''}`,
+      `${/^[A-Z][A-Z0-9._-]*$/.test(name) ? name : 'This command'} is not on the read-only list.${INSTEAD[name] ?? ''}`,
     )
   }
   const reason = rule(argv)

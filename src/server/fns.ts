@@ -250,9 +250,7 @@ export const runRedisCommand = createServerFn({ method: 'POST' })
     try {
       const argv = parseRedisCommand(data.command)
       const started = performance.now()
-      const reply = await driver.command(conn, data.database, argv, {
-        readOnly: false,
-      })
+      const reply = await driver.command(conn, data.database, argv)
       return { ok: true, reply, elapsedMs: Math.round(performance.now() - started) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

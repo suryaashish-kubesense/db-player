@@ -94,9 +94,7 @@ async function runRedis(conn: Connection, database: string | undefined, command:
   const index = database === undefined ? redisDbOf(conn.database) : parseRedisDb(database)
   if (index === null)
     throw new Error(`For a Redis connection, database is a db index. ${redisDbMessage}`)
-  const reply = await redisDriver.command(conn, index, parseRedisCommand(command), {
-    readOnly: true,
-  })
+  const reply = await redisDriver.command(conn, index, parseRedisCommand(command))
   return reply.t === 'error' ? text(reply.v, true) : text(formatReply(reply))
 }
 

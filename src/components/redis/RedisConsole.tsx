@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import * as stylex from '@stylexjs/stylex'
 import { useDebouncer } from '@tanstack/react-pacer'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -11,7 +11,7 @@ import {
   type RedisCommandResult,
   type RedisDb,
 } from '~/lib/redis'
-import { COMMON_REDIS_COMMANDS, READ_ONLY_HINT, formatReply } from '~/lib/redisCommands'
+import { COMMON_REDIS_COMMANDS, formatReply } from '~/lib/redisCommands'
 import type { ConnectionSummary, TabOf } from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { runRedisCommand } from '~/server/fns'
@@ -133,7 +133,6 @@ export function RedisConsole({
   tab: TabOf<'sql'>
   connection: ConnectionSummary
 }) {
-  const qc = useQueryClient()
   const actions = useWorkspaceActions()
   const databases = useQuery(redisDatabasesQuery(connection.id))
   const serverNames = useQuery(redisCommandNamesQuery(connection.id)).data
@@ -177,41 +176,16 @@ export function RedisConsole({
     saveDraft.maybeExecute(next)
   }
 
+  const append = (database: RedisDb, command: string, result: RedisCommandResult) =>
+    setEntries((all) =>
+      [...all, { id: nextId.current++, database, command, result }].slice(-HISTORY_LIMIT),
+    )
+
   const run = useMutation({
     mutationFn: runRedisCommand,
-    onSuccess: async (result, vars) => {
-      setEntries((all) =>
-        [
-          ...all,
-          {
-            id: nextId.current++,
-            database: vars.data.database,
-            command: vars.data.command,
-            result,
-          },
-        ].slice(-HISTORY_LIMIT),
-      )
-      const first = vars.data.command.trim().split(/\s+/)[0]?.toUpperCase() ?? ''
-      if (result.ok && !READ_ONLY_HINT.has(first)) {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ['redisDatabases', connection.id] }),
-          qc.invalidateQueries({ queryKey: ['redisKeys', connection.id] }),
-          qc.invalidateQueries({ queryKey: ['redisValue', connection.id] }),
-        ])
-      }
-    },
-    onError: (error, vars) =>
-      setEntries((all) =>
-        [
-          ...all,
-          {
-            id: nextId.current++,
-            database: vars.data.database,
-            command: vars.data.command,
-            result: { ok: false as const, error: errorMessage(error) },
-          },
-        ].slice(-HISTORY_LIMIT),
-      ),
+    onSuccess: (result, { data }) => append(data.database, data.command, result),
+    onError: (error, { data }) =>
+      append(data.database, data.command, { ok: false, error: errorMessage(error) }),
   })
 
   const submit = () => {
@@ -275,13 +249,13 @@ export function RedisConsole({
             onValueChange={(next) => void actions.setDatabase(tab.id, next)}
           />
         </div>
-        <span {...stylex.props(styles.hint)}>One command at a time. Enter runs it.</span>
+        <span {...stylex.props(styles.hint)}>Read-only. One command at a time.</span>
       </div>
       <div ref={scrollRef} aria-label="Console output" {...stylex.props(styles.scrollback)}>
         {entries.length === 0 ? (
           <div {...stylex.props(styles.empty)}>
-            Run a command, such as <Num>PING</Num> or <Num>HGETALL key</Num>. Replies print the way
-            redis-cli prints them.
+            Run a read-only command, such as <Num>PING</Num> or <Num>HGETALL key</Num>. Replies
+            print the way redis-cli prints them.
           </div>
         ) : null}
         {entries.map((entry) => (

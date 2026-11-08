@@ -8,13 +8,6 @@ append bitcount bitop bitpos blmove blpop brpop bzpopmax bzpopmin client command
   .split(/\s+/)
   .map((n) => n.toUpperCase())
 
-/** Commands that cannot change what the key browser shows, so running one needs no reload. */
-export const READ_ONLY_HINT = new Set(
-  `GET MGET STRLEN GETRANGE EXISTS TYPE TTL PTTL HGET HMGET HGETALL HKEYS HVALS HLEN LRANGE LINDEX LLEN SMEMBERS SISMEMBER SCARD ZRANGE ZSCORE ZCARD XRANGE XLEN SCAN HSCAN SSCAN ZSCAN DBSIZE INFO PING TIME KEYS JSON.GET`.split(
-    /\s+/,
-  ),
-)
-
 /** The reply the way redis-cli prints it. */
 export function formatReply(reply: RedisReply): string[] {
   switch (reply.t) {

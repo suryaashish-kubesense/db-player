@@ -13,7 +13,6 @@ import {
   type RedisValue,
 } from '~/lib/redis'
 import type { Connection } from '~/lib/types'
-import { sessionViolation } from '../redisCommand'
 import { assertRedisReadOnly } from '../redisReadonly'
 import { fingerprint } from './shared'
 
@@ -414,18 +413,11 @@ export const redisDriver = {
   },
 
   /**
-   * `readOnly` vets `argv` against the allowlist inside the driver, so the only way to run a
-   * write is to ask for it. Either way, commands that would change or park the shared client are refused.
+   * Runs one command the allowlist accepts. The vetting lives here, so no caller can skip it, and
+   * the allowlist has no command that changes or parks the shared client.
    */
-  async command(
-    conn: Connection,
-    db: RedisDb,
-    argv: Buffer[],
-    opts: { readOnly: boolean },
-  ): Promise<RedisReply> {
-    if (opts.readOnly) assertRedisReadOnly(argv)
-    const violation = sessionViolation(argv)
-    if (violation) throw new Error(violation)
+  async command(conn: Connection, db: RedisDb, argv: Buffer[]): Promise<RedisReply> {
+    assertRedisReadOnly(argv)
     const name = argv[0]?.toString('latin1') ?? ''
     if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('Invalid command name.')
     const client = await clientFor(conn, db)

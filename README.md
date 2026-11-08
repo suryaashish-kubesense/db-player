@@ -2,7 +2,7 @@
 
 # db-player
 
-Browse and edit MySQL and ClickHouse databases locally, and browse Redis keys and run Redis commands.
+Browse and edit MySQL and ClickHouse databases locally, and browse Redis keys and run read-only Redis commands.
 
 ## Run it
 
@@ -47,8 +47,8 @@ A Redis connection takes a host, a port (6379), an optional ACL username, a pass
 
 - The Explorer lists the databases that hold keys, as `db0 · 1,234 keys`, plus the default one. "Open db" opens any other index.
 - A database opens a key browser tab. It scans with `SCAN` (never `KEYS`) in pages of 200, filtered by a glob pattern, and shows each key's type and TTL. Selecting a key shows its value: strings (JSON pretty-printed, binary as a hex dump), hashes, lists, sets, sorted sets, streams and JSON documents, in pages of 200. Strings and JSON documents over 256 KB are cut with a note. Keys and values that are not UTF-8 are shown escaped or as hex.
-- The Console tab (`Alt+T`) runs one command at a time, parsed like redis-cli (quotes, `\xHH` escapes) with command-name completion, and prints the reply the way redis-cli does. It can write, like the SQL editor. It refuses `SELECT`, `MULTI`, subscriptions and blocking commands, because every tab shares one connection per database; pick the database in the tab.
-- There are no edit buttons for keys. Use the console to change data.
+- The Console tab (`Alt+T`) runs one command at a time, parsed like redis-cli (quotes, `\xHH` escapes) with command-name completion, and prints the reply the way redis-cli does. It is read-only and runs the same allowlist as MCP (see Redis over MCP below), so `SET`, `DEL`, `FLUSHALL`, `SELECT`, `MULTI` and the like are refused; pick the database in the tab.
+- Redis here is browse and view only. Nothing in the app or over MCP writes to it.
 
 ## Connect an agent (MCP)
 
@@ -69,7 +69,7 @@ MCP is read-only. A query must be one statement starting with SELECT, WITH, SHOW
 
 ### Redis over MCP
 
-Redis has no read-only session, so the only guard is a read-only allowlist in `src/server/redisReadonly.ts`, applied after the command is parsed (so quoting, case and leading spaces change nothing). It allows reads such as `GET`, `MGET`, `HGETALL`, `LRANGE`, `SMEMBERS`, `ZRANGE`, `XRANGE`, `XREAD` without `BLOCK`, `SCAN`, `TYPE`, `TTL`, `INFO`, `DBSIZE`, `JSON.GET`, `SORT_RO`, `CONFIG GET` (not the password settings) and `OBJECT ENCODING`. It refuses everything else, including `KEYS` (use `SCAN`), `SELECT`, `MULTI`/`EXEC`, scripts (`EVAL`, `EVAL_RO`, `FCALL`), `DUMP`, `SORT` (it can `STORE`), `PFCOUNT` (it can rewrite the sketch), `CLIENT`, blocking and pub/sub commands, and every write. One command per call.
+Redis has no read-only session, so the only guard is a read-only allowlist in `src/server/redisReadonly.ts`, which the console and MCP both go through. It is applied after the command is parsed (so quoting, case and leading spaces change nothing). It allows reads such as `GET`, `MGET`, `HGETALL`, `LRANGE`, `SMEMBERS`, `ZRANGE`, `XRANGE`, `XREAD` without `BLOCK`, `SCAN`, `TYPE`, `TTL`, `INFO`, `DBSIZE`, `JSON.GET`, `SORT_RO` and `OBJECT ENCODING`. It refuses everything else, including `CONFIG` (`CONFIG GET` can read the server's passwords, which Valkey names `primaryauth` and `primaryuser`), `KEYS` (use `SCAN`), `SELECT`, `MULTI`/`EXEC`, scripts (`EVAL`, `EVAL_RO`, `FCALL`), `DUMP`, `SORT` (it can `STORE`), `PFCOUNT` (it can rewrite the sketch), `CLIENT`, blocking and pub/sub commands, and every write. One command per call.
 
 An allowlist is a static list, and Redis modules and new commands change over time. For production, point the connection at an ACL user that cannot write. Plain `+@read -@write` is not enough, because db-player also needs `SELECT`, `INFO` and `CONFIG GET databases` to connect and list databases, and module commands such as `JSON.GET` are in no category:
 
