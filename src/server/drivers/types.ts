@@ -18,11 +18,14 @@ export interface Driver {
   describeTable(conn: Connection, ref: TableRef): Promise<TableSchema>
   /** Every table's columns in one round trip, minus system databases unless one is the default. */
   sqlSchema(conn: Connection): Promise<SqlSchemaResult>
-  /** `database: null` runs in the connection's default database. */
+  /**
+   * `database: null` runs in the connection's default database. `readOnly` makes the database
+   * itself refuse writes, whatever the SQL says. It does not vet the SQL, see `runReadOnlyQuery`.
+   */
   query(
     conn: Connection,
     sql: string,
-    opts: { database: string | null; limit: number },
+    opts: { database: string | null; limit: number; readOnly?: boolean },
   ): Promise<QueryResult>
   selectRows(conn: Connection, ref: TableRef, opts: SelectOptions): Promise<RowPage>
   /** `key` holds the key-column values identifying the row; `changes` the new values. */

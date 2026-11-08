@@ -91,7 +91,22 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
 }
 
 /** A pooled connection keeps its `USE`, so a session that picks a database must not go back unreset. */
-type Session = { use: string | undefined; discard: boolean }
+type Session = { use: string | undefined; discard: boolean; readOnly?: boolean }
+
+/**
+ * The session flag, unlike the transaction, also makes MySQL refuse DDL, which would otherwise
+ * commit and run. A connection that cannot be put back to read-write must not return to the pool.
+ */
+async function resetReadOnly(conn: PoolConnection, session: Session | undefined): Promise<boolean> {
+  if (!session?.readOnly) return true
+  try {
+    await conn.query('ROLLBACK')
+    await conn.query('SET SESSION TRANSACTION READ WRITE')
+    return true
+  } catch {
+    return false
+  }
+}
 
 async function run(
   pool: Pool,
@@ -105,6 +120,10 @@ async function run(
   let overflowed = false
   try {
     if (session?.use) await conn.query('USE ??', [session.use])
+    if (session?.readOnly) {
+      await conn.query('SET SESSION TRANSACTION READ ONLY')
+      await conn.query('START TRANSACTION READ ONLY')
+    }
     const out = await new Promise<Omit<QueryResult, 'elapsedMs'>>((resolve, reject) => {
       const rows: Cell[][] = []
       let fields: FieldPacket[] | undefined
@@ -144,7 +163,7 @@ async function run(
     return { ...out, elapsedMs: Math.round(performance.now() - started) }
   } finally {
     if (!overflowed) {
-      if (session?.discard) conn.destroy()
+      if (session?.discard || !(await resetReadOnly(conn, session))) conn.destroy()
       else conn.release()
     }
   }
@@ -233,9 +252,9 @@ export const mysqlDriver: Driver = {
     return { defaultDatabase: conn.database || null, schema: groupColumns(rows) }
   },
 
-  query(conn, sql, { database, limit }) {
+  query(conn, sql, { database, limit, readOnly }) {
     const use = database ?? (conn.database || undefined)
-    return run(getPool(conn), sql, undefined, limit, { use, discard: !conn.database })
+    return run(getPool(conn), sql, undefined, limit, { use, discard: !conn.database, readOnly })
   },
 
   async selectRows(conn, ref, opts) {
