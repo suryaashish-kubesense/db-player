@@ -13,6 +13,13 @@ const CONNECTIONS = [
   ['hyd-ch', 'clickhouse', 18123, 'default', 'ch'],
 ]
 const db = new DatabaseSync(appDb)
+const savedActive = db.prepare('SELECT active_tab_id AS id FROM workspace').get()?.id ?? null
+const savedConnections = new Set(
+  db
+    .prepare('SELECT id FROM connections')
+    .all()
+    .map((c) => c.id),
+)
 for (const [id, kind, port, user, password] of CONNECTIONS) {
   db.prepare(
     `INSERT OR IGNORE INTO connections (id, folder_id, name, kind, host, port, user, password, database, secure)
@@ -73,7 +80,13 @@ for (const theme of ['light', 'dark']) {
   }
 }
 await browser.close()
-db.exec("DELETE FROM tabs WHERE id LIKE 'hyd-tab-%'")
+for (const [id] of CONNECTIONS) {
+  db.prepare('DELETE FROM tabs WHERE connection_id = ?').run(id)
+  if (!savedConnections.has(id)) db.prepare('DELETE FROM connections WHERE id = ?').run(id)
+}
+db.prepare(
+  'UPDATE workspace SET active_tab_id = CASE WHEN EXISTS (SELECT 1 FROM tabs WHERE id = ?1) THEN ?1 END',
+).run(savedActive)
 db.close()
 console.log(failures ? `${failures} hydration failure(s)` : 'no hydration errors')
 process.exit(failures ? 1 : 0)
