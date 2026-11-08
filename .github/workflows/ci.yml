@@ -94,4 +94,4 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           npm i -g npm@11.21.2
-          npm publish "$RUNNER_TEMP"/db-player-*.tgz --provenance --access public
+          npm publish "$RUNNER_TEMP"/db-player-*.tgz --access public
