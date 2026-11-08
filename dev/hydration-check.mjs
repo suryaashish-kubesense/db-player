@@ -19,10 +19,23 @@ for (const [id, kind, port, user, password] of CONNECTIONS) {
      VALUES (?, NULL, ?, ?, '127.0.0.1', ?, ?, ?, 'shop', 0)`,
   ).run(id, id, kind, port, user, password)
 }
-db.close()
+const TABS = [
+  ['hyd-tab-1', 'table', 'hyd-mysql', 'orders', null, 0],
+  ['hyd-tab-2', 'sql', 'hyd-mysql', null, 1, 1],
+  ['hyd-tab-3', 'table', 'hyd-ch', 'events', null, 2],
+  ['hyd-tab-4', 'sql', 'hyd-ch', null, 1, 3],
+]
+db.exec("DELETE FROM tabs WHERE id LIKE 'hyd-tab-%'")
+for (const [id, kind, conn, table, serial, position] of TABS)
+  db.prepare(
+    `INSERT INTO tabs (id, kind, connection_id, database, table_name, serial, sql, position)
+     VALUES (?, ?, ?, 'shop', ?, ?, ?, ?)`,
+  ).run(id, kind, conn, table, serial, kind === 'sql' ? 'SELECT 1' : '', 900 + position)
+db.prepare('UPDATE workspace SET active_tab_id = ?').run('hyd-tab-1')
 
 const paths = [
   '/',
+  ...TABS.map(([id]) => `/t/${id}`),
   ...CONNECTIONS.flatMap(([id]) => [`/c/${id}`, `/c/${id}/sql`, `/c/${id}/shop/orders`]),
 ]
 const HYDRATION = /hydrat|did not match/i
@@ -60,5 +73,7 @@ for (const theme of ['light', 'dark']) {
   }
 }
 await browser.close()
+db.exec("DELETE FROM tabs WHERE id LIKE 'hyd-tab-%'")
+db.close()
 console.log(failures ? `${failures} hydration failure(s)` : 'no hydration errors')
 process.exit(failures ? 1 : 0)
