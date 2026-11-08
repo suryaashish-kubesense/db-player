@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { parseRedisDb, redisDbMessage, redisDbSchema, type RedisDb } from './redis'
+import {
+  parseRedisDb,
+  redisDbLabel,
+  redisDbMessage,
+  redisDbOf,
+  redisDbSchema,
+  type RedisDb,
+} from './redis'
 
 export const DB_KINDS = ['mysql', 'clickhouse', 'redis'] as const
 export type DbKind = (typeof DB_KINDS)[number]
@@ -12,6 +19,44 @@ export const DB_KIND_INFO = {
   redis: { label: 'Redis', defaultPort: 6379, family: 'redis' },
 } as const satisfies Record<DbKind, { label: string; defaultPort: number; family: KindFamily }>
 
+type FamilyInfo = {
+  /** The title prefix of a tab that runs statements or commands: "SQL 1", "Console 1". */
+  queryTab: string
+  userLabel: string
+  databaseLabel: string
+  databasePlaceholder: string
+  /** How a tab names the database it runs in, given its `database` text. */
+  databaseName: (database: string | null) => string
+  /** What the page of a connection with no tab says. */
+  home: { title: string; hint: string }
+}
+
+/** Everything the UI words differently for a family, so a component does not branch on the kind. */
+export const FAMILY_INFO = {
+  sql: {
+    queryTab: 'SQL',
+    userLabel: 'User',
+    databaseLabel: 'Default database (optional)',
+    databasePlaceholder: '',
+    databaseName: (database) => database ?? 'default database',
+    home: {
+      title: 'Select a table',
+      hint: 'Pick a table in the explorer to open it in a tab, or start a SQL tab.',
+    },
+  },
+  redis: {
+    queryTab: 'Console',
+    userLabel: 'Username (optional)',
+    databaseLabel: 'Database index',
+    databasePlaceholder: '0',
+    databaseName: (database) => redisDbLabel(redisDbOf(database)),
+    home: {
+      title: 'Select a database',
+      hint: 'Pick a database in the explorer to browse its keys, or open a console.',
+    },
+  },
+} as const satisfies Record<KindFamily, FamilyInfo>
+
 export type SqlKind = {
   [K in DbKind]: (typeof DB_KIND_INFO)[K]['family'] extends 'sql' ? K : never
 }[DbKind]
@@ -20,6 +65,7 @@ export type RedisKind = Exclude<DbKind, SqlKind>
 export const isRedisKind = (kind: DbKind): kind is RedisKind =>
   DB_KIND_INFO[kind].family === 'redis'
 export const isSqlKind = (kind: DbKind): kind is SqlKind => DB_KIND_INFO[kind].family === 'sql'
+export const familyInfo = (kind: DbKind) => FAMILY_INFO[DB_KIND_INFO[kind].family]
 
 export const FOLDER_COLORS = {
   gray: '#8a8a8a',

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { EmptyState } from '~/components/EmptyState'
-import { isRedisKind } from '~/lib/types'
+import { familyInfo } from '~/lib/types'
 import { Table } from '~/components/ui/icons'
 import { connectionsQuery, prefetchCatalog } from '~/lib/queries'
 
@@ -16,16 +16,6 @@ function ConnectionHome() {
   const connection = useQuery(connectionsQuery()).data?.find((c) => c.id === connectionId)
   if (!connection)
     return <EmptyState title="Connection not found" hint="It may have been deleted." />
-  const redis = isRedisKind(connection.kind)
-  return (
-    <EmptyState
-      icon={<Table size={16} />}
-      title={redis ? 'Select a database' : 'Select a table'}
-      hint={
-        redis
-          ? 'Pick a database in the explorer to browse its keys, or open a console.'
-          : 'Pick a table in the explorer to open it in a tab, or start a SQL tab.'
-      }
-    />
-  )
+  const { home } = familyInfo(connection.kind)
+  return <EmptyState icon={<Table size={16} />} title={home.title} hint={home.hint} />
 }

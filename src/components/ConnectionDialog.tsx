@@ -12,6 +12,7 @@ import {
   type ConnectionSummary,
   type DbKind,
   type Folder,
+  familyInfo,
   isRedisKind,
 } from '~/lib/types'
 import { color, font } from '../tokens.stylex'
@@ -81,7 +82,9 @@ export function ConnectionDialog({
     },
   })
 
-  const redis = isRedisKind(useStore(form.store, (s) => s.values.kind))
+  const kind = useStore(form.store, (s) => s.values.kind)
+  const redis = isRedisKind(kind)
+  const family = familyInfo(kind)
 
   const runTest = async () => {
     setTest({ ok: true, message: 'Testing...' })
@@ -194,7 +197,7 @@ export function ConnectionDialog({
         <div {...stylex.props(styles.pair)}>
           <form.Field name="user">
             {(f) => (
-              <Field label={redis ? 'Username (optional)' : 'User'} error={err(f.state.meta)}>
+              <Field label={family.userLabel} error={err(f.state.meta)}>
                 <Input
                   name="user"
                   value={f.state.value}
@@ -222,15 +225,12 @@ export function ConnectionDialog({
         </div>
         <form.Field name="database">
           {(f) => (
-            <Field
-              label={redis ? 'Database index' : 'Default database (optional)'}
-              error={err(f.state.meta)}
-            >
+            <Field label={family.databaseLabel} error={err(f.state.meta)}>
               <Input
                 name="database"
                 mono={redis}
                 inputMode={redis ? 'numeric' : undefined}
-                placeholder={redis ? '0' : ''}
+                placeholder={family.databasePlaceholder}
                 value={f.state.value ?? ''}
                 onBlur={f.handleBlur}
                 onChange={(e) =>

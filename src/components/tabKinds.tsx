@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { redisDbLabel, redisDbOf } from '~/lib/redis'
+import { redisDbLabel } from '~/lib/redis'
 import {
-  isRedisKind,
+  FAMILY_INFO,
+  familyInfo,
   type ConnectionSummary,
   type Tab,
   type TabOf,
@@ -22,6 +23,10 @@ type TabKind<K extends TabTarget['kind']> = {
   duplicable: boolean
   render: (tab: TabOf<K>) => ReactNode
 }
+
+/** A deleted connection has no kind, so its tabs read as SQL ones. */
+const infoOf = (connection: ConnectionSummary | undefined) =>
+  connection ? familyInfo(connection.kind) : FAMILY_INFO.sql
 
 export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
   table: {
@@ -50,14 +55,11 @@ export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
   },
   sql: {
     icon: Terminal,
-    title: (tab, { connection }) =>
-      `${connection && isRedisKind(connection.kind) ? 'Console' : 'SQL'} ${tab.target.serial}`,
+    title: (tab, { connection }) => `${infoOf(connection).queryTab} ${tab.target.serial}`,
     detail: (tab, { connection }) =>
-      `${connection?.name ?? 'Deleted connection'} / ${
-        connection && isRedisKind(connection.kind)
-          ? redisDbLabel(redisDbOf(tab.target.database ?? connection.database))
-          : (tab.target.database ?? connection?.database ?? 'default database')
-      }`,
+      `${connection?.name ?? 'Deleted connection'} / ${infoOf(connection).databaseName(
+        tab.target.database ?? connection?.database ?? null,
+      )}`,
     duplicable: true,
     render: (tab) => <SqlEditor tab={tab} />,
   },
