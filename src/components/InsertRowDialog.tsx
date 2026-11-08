@@ -25,14 +25,19 @@ export function InsertRowDialog({
 }) {
   const [values, setValues] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const submit = async () => {
+    if (submitting) return
     const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''))
+    setSubmitting(true)
+    setError(null)
     try {
       await onInsert(filled)
       onClose()
     } catch (e) {
       setError(errorMessage(e))
+      setSubmitting(false)
     }
   }
 
@@ -68,7 +73,7 @@ export function InsertRowDialog({
           <Button type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" disabled={submitting}>
             Insert row
           </Button>
         </DialogFooter>
