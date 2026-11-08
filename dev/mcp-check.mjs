@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { chromium } from 'playwright'
+import { rolldown } from 'vite/rolldown'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3701'
 const appDb = process.env.DB_PLAYER_DATA ?? '/tmp/dbp-scratch/mcp.sqlite'
@@ -112,6 +113,14 @@ const token =
     store.prepare(`INSERT INTO settings (key, value) VALUES ('mcp_token', ?)`).run(t)
     return t
   })()
+
+function teardown() {
+  mysql('DROP DATABASE IF EXISTS mcp_probe')
+  ch('DROP DATABASE IF EXISTS mcp_probe')
+  store.exec(
+    `DELETE FROM connections WHERE id LIKE 'mcp-%'; DELETE FROM folders WHERE id LIKE 'mcp-%'`,
+  )
+}
 
 const URL_ = new URL('/mcp', BASE)
 async function connect(auth = token) {
@@ -484,22 +493,21 @@ writeFileSync(
   `${bundleDir}entry.ts`,
   `export { drivers } from '${root}src/server/drivers'\nexport { assertReadOnlySql } from '${root}src/server/readonly'\n`,
 )
-execFileSync(
-  'npx',
-  [
-    'rolldown',
-    `${bundleDir}entry.ts`,
-    '-f',
-    'esm',
-    '-p',
-    'node',
-    '-e',
-    'mysql2,mysql2/promise,@clickhouse/client',
-    '-o',
-    `${bundleDir}server.mjs`,
-  ],
-  { cwd: root, stdio: 'ignore' },
-)
+try {
+  const bundle = await rolldown({
+    input: `${bundleDir}entry.ts`,
+    platform: 'node',
+    external: ['mysql2', 'mysql2/promise', '@clickhouse/client'],
+  })
+  await bundle.write({ file: `${bundleDir}server.mjs`, format: 'esm' })
+  await bundle.close()
+} catch (error) {
+  console.error(error)
+  check('the driver bundle builds', false, SHORT(String(error.message ?? error)))
+  teardown()
+  console.log(`${failures} FAILED, ${passes} passed`)
+  process.exit(1)
+}
 const { drivers, assertReadOnlySql } = await import(`${bundleDir}server.mjs`)
 const consoleError = console.error
 const quiet = (on) => (console.error = on ? () => {} : consoleError)
@@ -735,12 +743,7 @@ check(
 )
 await browser.close()
 
-// teardown
-mysql('DROP DATABASE IF EXISTS mcp_probe')
-ch('DROP DATABASE IF EXISTS mcp_probe')
-store.exec(
-  `DELETE FROM connections WHERE id LIKE 'mcp-%'; DELETE FROM folders WHERE id LIKE 'mcp-%'`,
-)
+teardown()
 
 console.log(failures === 0 ? `ALL PASSED (${passes})` : `${failures} FAILED, ${passes} passed`)
 process.exit(failures === 0 ? 0 : 1)
