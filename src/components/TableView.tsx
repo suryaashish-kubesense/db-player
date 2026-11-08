@@ -1,0 +1,336 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+import { useHotkey } from '@tanstack/react-hotkeys'
+import { useDebouncedValue } from '@tanstack/react-pacer'
+import * as stylex from '@stylexjs/stylex'
+import { useRef, useState } from 'react'
+import { errorMessage } from '~/lib/format'
+import { rowsQuery, schemaQuery } from '~/lib/queries'
+import type { OrderBy } from '~/lib/types'
+import { deleteRows, insertRow, updateRow } from '~/server/fns'
+import { color, font } from '../tokens.stylex'
+import { ConfirmDialog } from './ConfirmDialog'
+import { DataGrid, type GridColumn } from './DataGrid'
+import { InsertRowDialog } from './InsertRowDialog'
+import { Button } from './ui/Button'
+import { Plus, Refresh, Trash } from './ui/icons'
+import { Input } from './ui/Input'
+import { Tabs } from './ui/Tabs'
+
+const PAGE_SIZE = 200
+
+const styles = stylex.create({
+  wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
+  title: {
+    display: 'flex',
+    gap: 8,
+    height: 40,
+    paddingInline: 14,
+    flexShrink: 0,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  crumb: { color: color.muted, fontFamily: font.mono, fontSize: 12 },
+  name: { fontWeight: 600, fontFamily: font.mono },
+  toolbar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingInline: 10,
+    paddingBlock: 8,
+    flexShrink: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.border,
+  },
+  where: { flex: 1, maxWidth: 520 },
+  spacer: { flex: 1 },
+  info: { fontSize: 12, color: color.muted, whiteSpace: 'nowrap' },
+  banner: {
+    paddingBlock: 6,
+    paddingInline: 12,
+    fontSize: 12,
+    color: color.muted,
+    backgroundColor: color.surface,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.border,
+    flexShrink: 0,
+  },
+  error: {
+    paddingBlock: 8,
+    paddingInline: 12,
+    fontSize: 12,
+    fontFamily: font.mono,
+    color: color.danger,
+    backgroundColor: color.dangerBg,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.danger,
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+    flexShrink: 0,
+  },
+  structure: { overflow: 'auto', padding: 12 },
+  table: { borderCollapse: 'collapse', fontSize: 12 },
+  th: {
+    textAlign: 'left',
+    paddingBlock: 6,
+    paddingInline: 12,
+    color: color.muted,
+    fontWeight: 500,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.borderStrong,
+  },
+  td: {
+    paddingBlock: 6,
+    paddingInline: 12,
+    fontFamily: font.mono,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.border,
+  },
+})
+
+type Props = { connectionId: string; database: string; table: string }
+
+export function TableView({ connectionId, database, table }: Props) {
+  const qc = useQueryClient()
+  const { data: schema } = useSuspenseQuery(schemaQuery(connectionId, database, table))
+  const [tab, setTab] = useState<'data' | 'structure'>('data')
+  const [page, setPage] = useState(0)
+  const [sort, setSort] = useState<OrderBy | undefined>()
+  const [whereText, setWhereText] = useState('')
+  const [where] = useDebouncedValue(whereText, { wait: 400 })
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [adding, setAdding] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const whereRef = useRef<HTMLInputElement>(null)
+
+  useHotkey('Mod+K', () => whereRef.current?.focus())
+
+  const params = { connectionId, database, table }
+  const rowsOptions = rowsQuery({
+    ...params,
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+    orderBy: sort,
+    where: where.trim() || undefined,
+  })
+  const rows = useQuery({ ...rowsOptions, placeholderData: keepPreviousData })
+
+  const refreshRows = () =>
+    qc.invalidateQueries({ queryKey: ['rows', connectionId, database, table] })
+
+  const update = useMutation({ mutationFn: updateRow, onSuccess: refreshRows })
+  const insert = useMutation({ mutationFn: insertRow, onSuccess: refreshRows })
+  const remove = useMutation({ mutationFn: deleteRows, onSuccess: refreshRows })
+
+  const columns: GridColumn[] = (
+    rows.data?.result.columns ?? schema.columns.map((c) => ({ name: c.name, type: c.type }))
+  ).map((c) => {
+    const meta = schema.columns.find((s) => s.name === c.name)
+    return {
+      name: c.name,
+      type: meta?.type ?? c.type,
+      nullable: meta?.nullable,
+      isKey: meta?.isPrimaryKey,
+    }
+  })
+  const data = rows.data?.result.rows ?? []
+  const total = rows.data?.total ?? 0
+  const editable = schema.editBlockedReason === null
+
+  const keyOf = (row: unknown[]) =>
+    Object.fromEntries(
+      schema.keyColumns.map((k) => [k, row[columns.findIndex((c) => c.name === k)] ?? null]),
+    )
+
+  const onCommit = async (rowIndex: number, column: GridColumn, value: string | null) => {
+    const row = data[rowIndex]
+    if (!row) return
+    setActionError(null)
+    try {
+      await update.mutateAsync({
+        data: { ...params, key: keyOf(row), changes: { [column.name]: value } },
+      })
+    } catch (error) {
+      setActionError(errorMessage(error))
+    }
+  }
+
+  const toggleSort = (column: string) => {
+    setPage(0)
+    setSelected(new Set())
+    setSort((s) =>
+      s?.column !== column
+        ? { column, direction: 'asc' }
+        : s.direction === 'asc'
+          ? { column, direction: 'desc' }
+          : undefined,
+    )
+  }
+
+  const from = total === 0 ? 0 : page * PAGE_SIZE + 1
+  const to = page * PAGE_SIZE + data.length
+
+  const grid = (
+    <div {...stylex.props(styles.wrap)}>
+      <div {...stylex.props(styles.toolbar)}>
+        <div {...stylex.props(styles.where)}>
+          <Input
+            inputRef={whereRef}
+            mono
+            aria-label="Row filter"
+            placeholder="WHERE clause, e.g. id > 10 (Cmd+K)"
+            value={whereText}
+            onChange={(e) => {
+              setWhereText(e.target.value)
+              setPage(0)
+              setSelected(new Set())
+            }}
+          />
+        </div>
+        <Button icon variant="ghost" aria-label="Refresh rows" onClick={() => void refreshRows()}>
+          <Refresh />
+        </Button>
+        <div {...stylex.props(styles.spacer)} />
+        <span {...stylex.props(styles.info)}>
+          {rows.isFetching ? 'Loading... ' : ''}
+          {from}-{to} of {total} · {rows.data?.result.elapsedMs ?? 0} ms
+        </span>
+        <Button
+          disabled={page === 0}
+          onClick={() => {
+            setPage(page - 1)
+            setSelected(new Set())
+          }}
+        >
+          Prev
+        </Button>
+        <Button
+          disabled={to >= total}
+          onClick={() => {
+            setPage(page + 1)
+            setSelected(new Set())
+          }}
+        >
+          Next
+        </Button>
+        <Button disabled={!editable} onClick={() => setAdding(true)}>
+          <Plus /> Add row
+        </Button>
+        <Button
+          variant="danger"
+          disabled={!editable || selected.size === 0}
+          onClick={() => setConfirmDelete(true)}
+        >
+          <Trash /> Delete{selected.size > 0 ? ` (${selected.size})` : ''}
+        </Button>
+      </div>
+      {schema.editBlockedReason ? (
+        <div {...stylex.props(styles.banner)}>Read-only: {schema.editBlockedReason}</div>
+      ) : null}
+      {actionError ? (
+        <div role="alert" {...stylex.props(styles.error)}>
+          {actionError}
+        </div>
+      ) : null}
+      {rows.isError ? (
+        <div role="alert" {...stylex.props(styles.error)}>
+          {errorMessage(rows.error)}
+        </div>
+      ) : null}
+      <DataGrid
+        columns={columns}
+        rows={data}
+        sort={sort}
+        onSortChange={toggleSort}
+        onCommit={editable ? onCommit : undefined}
+        selected={editable ? selected : undefined}
+        onSelectedChange={editable ? setSelected : undefined}
+      />
+    </div>
+  )
+
+  const structure = (
+    <div {...stylex.props(styles.structure)}>
+      <table {...stylex.props(styles.table)}>
+        <thead>
+          <tr>
+            {['Column', 'Type', 'Nullable', 'Key', 'Default'].map((h) => (
+              <th key={h} {...stylex.props(styles.th)}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {schema.columns.map((c) => (
+            <tr key={c.name}>
+              <td {...stylex.props(styles.td)}>{c.name}</td>
+              <td {...stylex.props(styles.td)}>{c.type}</td>
+              <td {...stylex.props(styles.td)}>{c.nullable ? 'yes' : 'no'}</td>
+              <td {...stylex.props(styles.td)}>{c.isPrimaryKey ? 'key' : ''}</td>
+              <td {...stylex.props(styles.td)}>{c.default ?? ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  return (
+    <div {...stylex.props(styles.wrap)}>
+      <div {...stylex.props(styles.title)}>
+        <span {...stylex.props(styles.crumb)}>{database} /</span>
+        <span {...stylex.props(styles.name)}>{table}</span>
+      </div>
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        items={[
+          { value: 'data', label: 'Data', content: grid },
+          { value: 'structure', label: 'Structure', content: structure },
+        ]}
+      />
+      {adding ? (
+        <InsertRowDialog
+          columns={schema.columns}
+          onClose={() => setAdding(false)}
+          onInsert={async (values) => {
+            await insert.mutateAsync({ data: { ...params, values } })
+          }}
+        />
+      ) : null}
+      {confirmDelete ? (
+        <ConfirmDialog
+          title="Delete rows"
+          message={`Delete ${selected.size} selected row${selected.size === 1 ? '' : 's'} from ${database}.${table}? This cannot be undone.`}
+          confirmLabel="Delete rows"
+          busy={remove.isPending}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={async () => {
+            setActionError(null)
+            try {
+              await remove.mutateAsync({
+                data: { ...params, keys: [...selected].map((i) => keyOf(data[i] ?? [])) },
+              })
+              setSelected(new Set())
+            } catch (error) {
+              setActionError(errorMessage(error))
+            }
+            setConfirmDelete(false)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

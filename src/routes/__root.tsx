@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
-import { useEffect } from 'react'
 import * as stylex from '@stylexjs/stylex'
+import { useEffect } from 'react'
+import { Sidebar } from '~/components/Sidebar'
+import { connectionsQuery, foldersQuery } from '~/lib/queries'
 import appCss from '../styles.css?url'
 import { color, font } from '../tokens.stylex'
 
@@ -17,11 +19,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ...(import.meta.env.DEV ? [{ rel: 'stylesheet', href: '/virtual:stylex.css' }] : []),
     ],
   }),
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.queryClient.ensureQueryData(foldersQuery()),
+      context.queryClient.ensureQueryData(connectionsQuery()),
+    ])
+  },
   component: RootComponent,
 })
 
 const styles = stylex.create({
   body: { fontFamily: font.sans, backgroundColor: color.bg, color: color.text },
+  shell: { display: 'flex', height: '100vh', overflow: 'hidden' },
+  main: { flex: 1, minWidth: 0, display: 'flex', height: '100%' },
 })
 
 function RootComponent() {
@@ -34,7 +44,12 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body {...stylex.props(styles.body)}>
-        <Outlet />
+        <div {...stylex.props(styles.shell)}>
+          <Sidebar />
+          <main {...stylex.props(styles.main)}>
+            <Outlet />
+          </main>
+        </div>
         <Scripts />
       </body>
     </html>
