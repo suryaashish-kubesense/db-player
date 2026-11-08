@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { useExplorerConnectionId } from '~/lib/workspace'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import * as stylex from '@stylexjs/stylex'
 import { useState, type ReactNode } from 'react'
@@ -235,6 +236,7 @@ export function Sidebar() {
   const m = useSidebarMutations()
   const navigate = useNavigate()
   const params = useParams({ strict: false })
+  const explorerId = useExplorerConnectionId()
   const { layout, update } = useLayout()
   const [dialog, setDialog] = useState<Dialogs>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -297,9 +299,9 @@ export function Sidebar() {
       <div
         {...stylex.props(
           styles.row,
-          params.connectionId === c.id && styles.rowActive,
+          explorerId === c.id && styles.rowActive,
           tinted && styles.rowTint,
-          tinted && params.connectionId === c.id && styles.rowTintActive,
+          tinted && explorerId === c.id && styles.rowTintActive,
           stylex.defaultMarker(),
         )}
       >
@@ -481,9 +483,10 @@ export function Sidebar() {
           onCancel={() => setDialog(null)}
           onConfirm={async () => {
             const id = dialog.connection.id
-            await m.deleteConnection.mutateAsync({ data: { id } })
+            const workspace = await m.deleteConnection.mutateAsync({ data: { id } })
             setDialog(null)
-            if (params.connectionId === id) await navigate({ to: '/' })
+            const tabGone = params.tabId && !workspace.tabs.some((t) => t.id === params.tabId)
+            if (params.connectionId === id || tabGone) await navigate({ to: '/' })
           }}
         />
       ) : null}

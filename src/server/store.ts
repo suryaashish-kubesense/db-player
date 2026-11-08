@@ -9,6 +9,11 @@ import type {
   Folder,
   FolderColor,
   FolderInput,
+  NewTabTarget,
+  Tab,
+  TabId,
+  TabTarget,
+  Workspace,
 } from '~/lib/types'
 
 let db: DatabaseSync | undefined
@@ -42,6 +47,21 @@ function open(): DatabaseSync {
       database TEXT,
       secure INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS tabs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      database TEXT,
+      table_name TEXT,
+      serial INTEGER,
+      sql TEXT NOT NULL DEFAULT '',
+      position INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspace (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      active_tab_id TEXT
+    );
+    INSERT OR IGNORE INTO workspace (id, active_tab_id) VALUES (1, NULL);
   `)
   return db
 }
@@ -178,6 +198,187 @@ export function moveConnection(id: string, folderId: string | null): void {
   open().prepare('UPDATE connections SET folder_id = ? WHERE id = ?').run(folderId, id)
 }
 
-export function deleteConnection(id: string): void {
-  open().prepare('DELETE FROM connections WHERE id = ?').run(id)
+export function deleteConnection(id: string): Workspace {
+  return inTransaction(() => {
+    const doomed = listTabs()
+      .filter((t) => t.target.connectionId === id)
+      .map((t) => t.id)
+    if (doomed.length > 0) removeTabs(doomed)
+    open().prepare('DELETE FROM connections WHERE id = ?').run(id)
+    return getWorkspace()
+  })
+}
+
+function inTransaction<T>(fn: () => T): T {
+  const d = open()
+  d.exec('BEGIN IMMEDIATE')
+  try {
+    const out = fn()
+    d.exec('COMMIT')
+    return out
+  } catch (error) {
+    d.exec('ROLLBACK')
+    throw error
+  }
+}
+
+type TabRow = {
+  id: string
+  kind: string
+  connection_id: string
+  database: string | null
+  table_name: string | null
+  serial: number | null
+  sql: string
+  position: number
+}
+
+function toTab(r: TabRow): Tab {
+  const target: TabTarget =
+    r.kind === 'table'
+      ? {
+          kind: 'table',
+          connectionId: r.connection_id,
+          database: r.database ?? '',
+          table: r.table_name ?? '',
+        }
+      : { kind: 'sql', connectionId: r.connection_id, database: r.database, serial: r.serial ?? 1 }
+  return { id: r.id as TabId, target, sql: r.sql, position: r.position }
+}
+
+function listTabs(): Tab[] {
+  return (open().prepare('SELECT * FROM tabs ORDER BY position').all() as TabRow[]).map(toTab)
+}
+
+function readActive(): TabId | null {
+  const row = open().prepare('SELECT active_tab_id AS id FROM workspace WHERE id = 1').get() as {
+    id: string | null
+  }
+  return row.id as TabId | null
+}
+
+function writeActive(id: TabId | null): void {
+  open().prepare('UPDATE workspace SET active_tab_id = ? WHERE id = 1').run(id)
+}
+
+function writeOrder(ids: TabId[]): void {
+  const stmt = open().prepare('UPDATE tabs SET position = ? WHERE id = ?')
+  ids.forEach((id, i) => stmt.run(i, id))
+}
+
+export function getWorkspace(): Workspace {
+  const tabs = listTabs()
+  const active = readActive()
+  const activeTabId = tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? null)
+  return { tabs, activeTabId }
+}
+
+const sameTable = (a: TabTarget, b: NewTabTarget) =>
+  a.kind === 'table' &&
+  b.kind === 'table' &&
+  a.connectionId === b.connectionId &&
+  a.database === b.database &&
+  a.table === b.table
+
+/** Table tabs are identified by their table, so opening one twice focuses it. SQL tabs are always new. */
+export function openTab(
+  target: NewTabTarget,
+  opts: { sql: string; after: TabId | null },
+): { workspace: Workspace; tabId: TabId } {
+  return inTransaction(() => {
+    const tabs = listTabs()
+    const existing = tabs.find((t) => sameTable(t.target, target))
+    if (existing) {
+      writeActive(existing.id)
+      return { workspace: getWorkspace(), tabId: existing.id }
+    }
+    const id = crypto.randomUUID() as TabId
+    let serial: number | null = null
+    if (target.kind === 'sql') {
+      const taken = new Set(
+        tabs.flatMap((t) =>
+          t.target.kind === 'sql' && t.target.connectionId === target.connectionId
+            ? [t.target.serial]
+            : [],
+        ),
+      )
+      serial = 1
+      while (taken.has(serial)) serial++
+    }
+    const ids = tabs.map((t) => t.id)
+    const anchor = opts.after ?? readActive()
+    const anchorAt = anchor ? ids.indexOf(anchor) : -1
+    ids.splice(anchorAt === -1 ? ids.length : anchorAt + 1, 0, id)
+    open()
+      .prepare(
+        `INSERT INTO tabs (id, kind, connection_id, database, table_name, serial, sql, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        target.kind,
+        target.connectionId,
+        target.database,
+        target.kind === 'table' ? target.table : null,
+        serial,
+        target.kind === 'sql' ? opts.sql : '',
+        ids.indexOf(id),
+      )
+    writeOrder(ids)
+    writeActive(id)
+    return { workspace: getWorkspace(), tabId: id }
+  })
+}
+
+/**
+ * Removes the tabs. When the active one goes, `prefer` takes over if it survives, else the right
+ * neighbour of the active tab, else the left.
+ */
+function removeTabs(doomed: TabId[], prefer?: TabId): void {
+  const ordered = listTabs().map((t) => t.id)
+  const gone = new Set(doomed)
+  const active = getWorkspace().activeTabId
+  const stmt = open().prepare('DELETE FROM tabs WHERE id = ?')
+  for (const id of gone) stmt.run(id)
+  const survivors = ordered.filter((id) => !gone.has(id))
+  writeOrder(survivors)
+  if (active && !gone.has(active)) return
+  if (prefer && survivors.includes(prefer)) return writeActive(prefer)
+  const at = active ? ordered.indexOf(active) : -1
+  const right = ordered.slice(at + 1).find((id) => !gone.has(id))
+  const left = ordered
+    .slice(0, Math.max(at, 0))
+    .reverse()
+    .find((id) => !gone.has(id))
+  writeActive(right ?? left ?? null)
+}
+
+export function closeTabs(ids: TabId[], prefer?: TabId): Workspace {
+  return inTransaction(() => {
+    removeTabs(ids, prefer)
+    return getWorkspace()
+  })
+}
+
+export function reorderTabs(ids: TabId[]): Workspace {
+  return inTransaction(() => {
+    const current = listTabs().map((t) => t.id)
+    if (ids.length !== current.length || !current.every((id) => ids.includes(id)))
+      throw new Error('Tab order does not match the open tabs.')
+    writeOrder(ids)
+    return getWorkspace()
+  })
+}
+
+export function setActiveTab(id: TabId): void {
+  if (!listTabs().some((t) => t.id === id)) return
+  writeActive(id)
+}
+
+export function updateTabDraft(id: TabId, sql: string): void {
+  open().prepare("UPDATE tabs SET sql = ? WHERE id = ? AND kind = 'sql'").run(sql, id)
+}
+
+export function setTabDatabase(id: TabId, database: string | null): void {
+  open().prepare("UPDATE tabs SET database = ? WHERE id = ? AND kind = 'sql'").run(database, id)
 }

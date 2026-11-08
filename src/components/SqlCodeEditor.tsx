@@ -21,9 +21,15 @@ type Props = {
   ref?: Ref<SqlCodeEditorHandle>
   kind: DbKind
   schema: SqlSchemaResult | undefined
+  /** Only read when the editor first mounts. */
+  initialDoc: string
   onStatus: (status: EditorStatus) => void
+  onDocChange: (doc: string) => void
   onRun: () => void
 }
+
+/** What an editor needs to come back as it was after its tab is hidden and shown again. */
+type Parked = { state: EditorState; scrollTop: number; focused: boolean }
 
 const styles = stylex.create({ host: { height: '100%' } })
 
@@ -33,60 +39,89 @@ function statusOf(state: EditorState): EditorStatus {
   return { empty: state.doc.length === 0, hasSelection: !state.selection.main.empty }
 }
 
-export function SqlCodeEditor({ ref, kind, schema, onStatus, onRun }: Props) {
+export function SqlCodeEditor({
+  ref,
+  kind,
+  schema,
+  initialDoc,
+  onStatus,
+  onDocChange,
+  onRun,
+}: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ onStatus, onRun })
+  const parked = useRef<Parked | null>(null)
+  const initial = useRef(initialDoc)
+  const latest = useRef({ onStatus, onDocChange, onRun })
 
   useEffect(() => {
-    latest.current = { onStatus, onRun }
+    latest.current = { onStatus, onDocChange, onRun }
   })
 
   useEffect(() => {
     const parent = host.current
     if (!parent) return
+    const restored = parked.current
     const editor = new EditorView({
       parent,
-      state: EditorState.create({
-        extensions: [
-          Prec.highest(
-            keymap.of([
-              {
-                key: 'Mod-Enter',
-                run: () => {
-                  latest.current.onRun()
-                  return true
+      state:
+        restored?.state ??
+        EditorState.create({
+          doc: initial.current,
+          extensions: [
+            Prec.highest(
+              keymap.of([
+                {
+                  key: 'Mod-Enter',
+                  run: () => {
+                    latest.current.onRun()
+                    return true
+                  },
                 },
-              },
+              ]),
+            ),
+            languageSlot.of([]),
+            autocompletion({ icons: true, maxRenderedOptions: 80 }),
+            history(),
+            drawSelection(),
+            indentOnInput(),
+            bracketMatching(),
+            closeBrackets(),
+            highlightSelectionMatches(),
+            keymap.of([
+              ...closeBracketsKeymap,
+              ...defaultKeymap,
+              ...searchKeymap,
+              ...historyKeymap,
             ]),
-          ),
-          languageSlot.of([]),
-          autocompletion({ icons: true, maxRenderedOptions: 80 }),
-          history(),
-          drawSelection(),
-          indentOnInput(),
-          bracketMatching(),
-          closeBrackets(),
-          highlightSelectionMatches(),
-          keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap]),
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({
-            'aria-label': 'SQL',
-            spellcheck: 'false',
-            autocapitalize: 'off',
-            autocorrect: 'off',
-          }),
-          placeholder('SELECT * FROM …'),
-          sqlEditorTheme,
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged || update.selectionSet)
-              latest.current.onStatus(statusOf(update.state))
-          }),
-        ],
-      }),
+            EditorView.lineWrapping,
+            EditorView.contentAttributes.of({
+              'aria-label': 'SQL',
+              spellcheck: 'false',
+              autocapitalize: 'off',
+              autocorrect: 'off',
+            }),
+            placeholder('SELECT * FROM …'),
+            sqlEditorTheme,
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) latest.current.onDocChange(update.state.doc.toString())
+              if (update.docChanged || update.selectionSet)
+                latest.current.onStatus(statusOf(update.state))
+            }),
+          ],
+        }),
     })
     view.current = editor
+    if (restored) {
+      editor.scrollDOM.scrollTop = restored.scrollTop
+      if (restored.focused) editor.focus()
+    }
     return () => {
+      parked.current = {
+        state: editor.state,
+        scrollTop: editor.scrollDOM.scrollTop,
+        focused: editor.hasFocus,
+      }
       editor.destroy()
       view.current = null
     }
