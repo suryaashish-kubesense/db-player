@@ -2,34 +2,34 @@ import * as stylex from '@stylexjs/stylex'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Menu } from '@base-ui/react/menu'
 import type { ReactElement, ReactNode } from 'react'
-import { color, radius } from '../../tokens.stylex'
+import { color, fontSize, radius, size } from '../../tokens.stylex'
+import { ChevronRight } from './icons'
+import { popup } from './popupStyles'
 
 const styles = stylex.create({
-  positioner: { zIndex: 60 },
-  popup: {
-    minWidth: 170,
-    padding: 4,
-    backgroundColor: color.raised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: color.borderStrong,
-    boxShadow: `0 12px 32px ${color.shadow}`,
-  },
+  surface: { minWidth: 176 },
   item: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 26,
+    gap: 12,
+    height: size.row,
     paddingInline: 8,
-    fontSize: 12,
+    fontSize: fontSize.xs,
+    color: color.text,
     borderRadius: radius.sm,
-    cursor: 'pointer',
+    cursor: 'default',
     outline: 'none',
-    backgroundColor: { default: 'transparent', '[data-highlighted]': color.active },
+    userSelect: 'none',
+    backgroundColor: {
+      default: 'transparent',
+      '[data-highlighted]': color.active,
+      '[data-popup-open]': color.active,
+    },
   },
   danger: { color: color.danger },
-  separator: { height: 1, marginBlock: 4, backgroundColor: color.border },
+  chevron: { color: color.muted, display: 'flex' },
+  separator: { height: 1, marginBlock: 4, marginInline: -4, backgroundColor: color.border },
   area: { display: 'contents' },
 })
 
@@ -49,11 +49,13 @@ function Entries({ entries, parts }: { entries: MenuEntry[]; parts: Parts }) {
         <parts.SubmenuRoot key={`${i}:${entry.label}`}>
           <parts.SubmenuTrigger {...stylex.props(styles.item)}>
             {entry.label}
-            <span aria-hidden>›</span>
+            <span {...stylex.props(styles.chevron)}>
+              <ChevronRight />
+            </span>
           </parts.SubmenuTrigger>
           <parts.Portal>
-            <parts.Positioner sideOffset={4} {...stylex.props(styles.positioner)}>
-              <parts.Popup {...stylex.props(styles.popup)}>
+            <parts.Positioner sideOffset={4} {...stylex.props(popup.positioner)}>
+              <parts.Popup {...stylex.props(popup.surface, styles.surface)}>
                 <Entries entries={entry.entries} parts={parts} />
               </parts.Popup>
             </parts.Positioner>
@@ -84,8 +86,8 @@ export function DropdownMenu({
     <Menu.Root>
       <Menu.Trigger render={trigger} />
       <Menu.Portal>
-        <Menu.Positioner align="start" sideOffset={4} {...stylex.props(styles.positioner)}>
-          <Menu.Popup {...stylex.props(styles.popup)}>
+        <Menu.Positioner align="start" sideOffset={4} {...stylex.props(popup.positioner)}>
+          <Menu.Popup {...stylex.props(popup.surface, styles.surface)}>
             <Entries entries={entries} parts={Menu} />
           </Menu.Popup>
         </Menu.Positioner>
@@ -105,8 +107,8 @@ export function ContextMenuArea({
     <ContextMenu.Root>
       <ContextMenu.Trigger {...stylex.props(styles.area)}>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Positioner {...stylex.props(styles.positioner)}>
-          <ContextMenu.Popup {...stylex.props(styles.popup)}>
+        <ContextMenu.Positioner {...stylex.props(popup.positioner)}>
+          <ContextMenu.Popup {...stylex.props(popup.surface, styles.surface)}>
             <Entries entries={entries} parts={ContextMenu} />
           </ContextMenu.Popup>
         </ContextMenu.Positioner>

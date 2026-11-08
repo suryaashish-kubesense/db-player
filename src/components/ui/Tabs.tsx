@@ -1,7 +1,7 @@
 import * as stylex from '@stylexjs/stylex'
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
 import type { ReactNode } from 'react'
-import { color } from '../../tokens.stylex'
+import { color, duration, ease, fontSize, media } from '../../tokens.stylex'
 
 const styles = stylex.create({
   root: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -17,15 +17,24 @@ const styles = stylex.create({
   tab: {
     height: 32,
     paddingInline: 10,
-    fontSize: 12,
+    fontSize: fontSize.xs,
+    fontWeight: 500,
     backgroundColor: 'transparent',
     borderWidth: 0,
     borderBottomWidth: 2,
     borderBottomStyle: 'solid',
     borderBottomColor: { default: 'transparent', '[data-active]': color.primary },
-    color: { default: color.muted, '[data-active]': color.text, ':hover': color.text },
+    color: {
+      default: color.muted,
+      '[data-active]': color.text,
+      ':hover': { default: null, [media.hover]: color.text },
+    },
+    transitionProperty: 'color, border-color',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
     cursor: 'pointer',
-    outline: 'none',
+    outline: { default: 'none', ':focus-visible': `1px solid ${color.primary}` },
+    outlineOffset: -2,
   },
   panel: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
 })

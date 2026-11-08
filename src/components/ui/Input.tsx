@@ -1,15 +1,15 @@
 import * as stylex from '@stylexjs/stylex'
 import { Input as BaseInput } from '@base-ui/react/input'
 import type { ComponentProps, Ref } from 'react'
-import { color, font, radius } from '../../tokens.stylex'
+import { color, duration, ease, font, fontSize, radius, size } from '../../tokens.stylex'
 
 const styles = stylex.create({
   input: {
     width: '100%',
-    height: 28,
+    height: size.row,
     paddingInline: 8,
     fontFamily: font.sans,
-    fontSize: 12,
+    fontSize: fontSize.xs,
     backgroundColor: color.surface,
     color: color.text,
     borderRadius: radius.md,
@@ -17,6 +17,9 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: { default: color.borderStrong, ':focus': color.primary },
     outline: 'none',
+    transitionProperty: 'border-color, background-color',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
     '::placeholder': { color: color.faint },
   },
   mono: { fontFamily: font.mono },
@@ -37,8 +40,8 @@ const textareaStyles = stylex.create({
     resize: 'none',
     padding: 10,
     fontFamily: font.mono,
-    fontSize: 12,
-    lineHeight: 1.55,
+    fontSize: fontSize.xs,
+    lineHeight: 1.6,
     backgroundColor: color.surface,
     color: color.text,
     borderRadius: radius.md,
@@ -46,21 +49,28 @@ const textareaStyles = stylex.create({
     borderStyle: 'solid',
     borderColor: { default: color.borderStrong, ':focus': color.primary },
     outline: 'none',
+    transitionProperty: 'border-color',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
   },
+  fill: { height: '100%' },
 })
 
 export function Textarea({
   textareaRef,
+  fill,
   ...rest
 }: Omit<ComponentProps<'textarea'>, 'className' | 'style'> & {
   textareaRef?: Ref<HTMLTextAreaElement>
+  /** Stretch to the parent's height. */
+  fill?: boolean
 }) {
   return (
     <textarea
       ref={textareaRef}
       spellCheck={false}
       {...rest}
-      {...stylex.props(textareaStyles.area)}
+      {...stylex.props(textareaStyles.area, fill && textareaStyles.fill)}
     />
   )
 }

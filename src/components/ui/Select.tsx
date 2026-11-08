@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex'
 import { Select as BaseSelect } from '@base-ui/react/select'
-import { color, font, radius } from '../../tokens.stylex'
+import { color, duration, ease, font, fontSize, radius, size } from '../../tokens.stylex'
+import { popup } from './popupStyles'
 
 const styles = stylex.create({
   trigger: {
@@ -9,10 +10,10 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     gap: 8,
     width: '100%',
-    height: 28,
+    height: size.row,
     paddingInline: 8,
     fontFamily: font.sans,
-    fontSize: 12,
+    fontSize: fontSize.xs,
     backgroundColor: color.surface,
     color: color.text,
     borderRadius: radius.md,
@@ -21,34 +22,21 @@ const styles = stylex.create({
     borderColor: { default: color.borderStrong, ':focus-visible': color.primary },
     outline: 'none',
     cursor: 'pointer',
+    transitionProperty: 'border-color',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
   },
-  positioner: { zIndex: 60 },
-  popup: {
-    minWidth: 'var(--anchor-width)',
-    padding: 4,
-    backgroundColor: color.raised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: color.borderStrong,
-    boxShadow: `0 12px 32px ${color.shadow}`,
-    maxHeight: 280,
-    overflowY: 'auto',
-  },
+  popup: { minWidth: 'var(--anchor-width)', maxHeight: 280, overflowY: 'auto' },
   item: {
     display: 'flex',
     alignItems: 'center',
-    height: 26,
+    height: size.row,
     paddingInline: 8,
-    fontSize: 12,
+    fontSize: fontSize.xs,
     borderRadius: radius.sm,
-    cursor: 'pointer',
+    cursor: 'default',
     outline: 'none',
-    backgroundColor: {
-      default: 'transparent',
-      ':hover': color.active,
-      '[data-highlighted]': color.active,
-    },
+    backgroundColor: { default: 'transparent', '[data-highlighted]': color.active },
   },
 })
 
@@ -89,8 +77,8 @@ export function Select<T extends string>({
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
-        <BaseSelect.Positioner sideOffset={4} {...stylex.props(styles.positioner)}>
-          <BaseSelect.Popup {...stylex.props(styles.popup)}>
+        <BaseSelect.Positioner sideOffset={4} {...stylex.props(popup.positioner)}>
+          <BaseSelect.Popup {...stylex.props(popup.surface, styles.popup)}>
             {options.map((o) => (
               <BaseSelect.Item key={o.value} value={o.value} {...stylex.props(styles.item)}>
                 <BaseSelect.ItemText>{o.label}</BaseSelect.ItemText>

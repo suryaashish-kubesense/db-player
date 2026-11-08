@@ -44,3 +44,13 @@ body {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-starting-style],
+  [data-ending-style] {
+    transform: none !important;
+  }
+  button:active {
+    transform: none !important;
+  }
+}
