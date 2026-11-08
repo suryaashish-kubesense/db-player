@@ -7,7 +7,17 @@ import { DEFAULT_LAYOUT, WIDTH_MAX, WIDTH_MIN, useLayout } from '~/lib/layout'
 import { connectionsQuery, foldersQuery } from '~/lib/queries'
 import { useSidebarMutations } from '~/lib/mutations'
 import { DB_KIND_INFO, FOLDER_COLORS, type ConnectionSummary, type Folder } from '~/lib/types'
-import { color, duration, ease, fontSize, media, radius, size, space } from '../tokens.stylex'
+import {
+  color,
+  duration,
+  ease,
+  folder,
+  fontSize,
+  media,
+  radius,
+  size,
+  space,
+} from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ConnectionDialog } from './ConnectionDialog'
 import { FolderDialog } from './FolderDialog'
@@ -39,7 +49,15 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   grow: { flex: 1 },
-  list: { flex: 1, overflowY: 'auto', paddingInline: space.s2, paddingBottom: space.s3 },
+  list: { flex: 1, overflowY: 'auto', paddingInline: space.s1, paddingBottom: space.s3 },
+  group: (hue: string) => ({
+    [folder.hue]: hue,
+    marginBottom: space.s1,
+    padding: space.s1,
+    borderRadius: radius.lg,
+    backgroundColor: `color-mix(in oklab, ${folder.hue} ${color.tintRest}, ${color.surface})`,
+  }),
+  plain: { padding: space.s1 },
   row: {
     position: 'relative',
     display: 'flex',
@@ -50,8 +68,23 @@ const styles = stylex.create({
       default: 'transparent',
       ':hover': { default: null, [media.hover]: color.hover },
     },
+    transitionProperty: 'background-color',
+    transitionDuration: duration.popup,
+    transitionTimingFunction: ease.out,
   },
   rowActive: { backgroundColor: color.active },
+  rowTint: {
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {
+        default: null,
+        [media.hover]: `color-mix(in oklab, ${folder.hue} ${color.tintHover}, ${color.surface})`,
+      },
+    },
+  },
+  rowTintActive: {
+    backgroundColor: `color-mix(in oklab, ${folder.hue} ${color.tintActive}, ${color.surface})`,
+  },
   folderToggle: {
     display: 'flex',
     alignItems: 'center',
@@ -258,12 +291,14 @@ export function Sidebar() {
     },
   ]
 
-  const renderConnection = (c: ConnectionSummary) => (
+  const renderConnection = (tinted: boolean) => (c: ConnectionSummary) => (
     <ContextMenuArea key={c.id} entries={connectionEntries(c)}>
       <div
         {...stylex.props(
           styles.row,
           params.connectionId === c.id && styles.rowActive,
+          tinted && styles.rowTint,
+          tinted && params.connectionId === c.id && styles.rowTintActive,
           stylex.defaultMarker(),
         )}
       >
@@ -298,8 +333,9 @@ export function Sidebar() {
     count: number,
     dot: string | null,
     menu: ReactNode,
+    tinted = false,
   ) => (
-    <div {...stylex.props(styles.row, stylex.defaultMarker())}>
+    <div {...stylex.props(styles.row, tinted && styles.rowTint, stylex.defaultMarker())}>
       <button
         type="button"
         aria-expanded={!collapsed.has(id)}
@@ -347,7 +383,7 @@ export function Sidebar() {
             {folderList.map((f) => {
               const inFolder = connList.filter((c) => c.folderId === f.id)
               return (
-                <div key={f.id}>
+                <div key={f.id} {...stylex.props(styles.group(FOLDER_COLORS[f.color]))}>
                   <ContextMenuArea entries={folderEntries(f)}>
                     {folderHeader(
                       f.id,
@@ -369,17 +405,18 @@ export function Sidebar() {
                           entries={folderEntries(f)}
                         />
                       </div>,
+                      true,
                     )}
                   </ContextMenuArea>
-                  {collapsed.has(f.id) ? null : inFolder.map(renderConnection)}
+                  {collapsed.has(f.id) ? null : inFolder.map(renderConnection(true))}
                 </div>
               )
             })}
 
             {ungrouped.length > 0 ? (
-              <div>
+              <div {...stylex.props(styles.plain)}>
                 {folderHeader('__ungrouped__', 'Ungrouped', ungrouped.length, null, null)}
-                {collapsed.has('__ungrouped__') ? null : ungrouped.map(renderConnection)}
+                {collapsed.has('__ungrouped__') ? null : ungrouped.map(renderConnection(false))}
               </div>
             ) : null}
           </div>

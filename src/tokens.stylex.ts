@@ -20,6 +20,9 @@ export const color = stylex.defineVars({
   dangerBg: { default: '#1a0707', '@media (prefers-color-scheme: light)': '#fef2f2' },
   success: { default: '#22c55e', '@media (prefers-color-scheme: light)': '#16a34a' },
   selection: { default: '#1d2a3f', '@media (prefers-color-scheme: light)': '#dbe8fb' },
+  tintRest: { default: '8%', '@media (prefers-color-scheme: light)': '5%' },
+  tintHover: { default: '14%', '@media (prefers-color-scheme: light)': '12%' },
+  tintActive: { default: '20%', '@media (prefers-color-scheme: light)': '18%' },
   backdrop: {
     default: 'rgba(0,0,0,0.7)',
     '@media (prefers-color-scheme: light)': 'rgba(0,0,0,0.16)',
@@ -48,6 +51,9 @@ export const lightTheme = stylex.createTheme(color, {
   dangerBg: '#fef2f2',
   success: '#16a34a',
   selection: '#dbe8fb',
+  tintRest: '5%',
+  tintHover: '12%',
+  tintActive: '18%',
   backdrop: 'rgba(0,0,0,0.16)',
   shadow: 'rgba(0,0,0,0.14)',
 })
@@ -70,6 +76,9 @@ export const darkTheme = stylex.createTheme(color, {
   dangerBg: '#1a0707',
   success: '#22c55e',
   selection: '#1d2a3f',
+  tintRest: '8%',
+  tintHover: '14%',
+  tintActive: '20%',
   backdrop: 'rgba(0,0,0,0.7)',
   shadow: 'rgba(0,0,0,0.7)',
 })
@@ -121,6 +130,8 @@ export const media = stylex.defineConsts({
   hover: '@media (hover: hover) and (pointer: fine)',
   noHover: '@media (hover: none), (pointer: coarse)',
 })
+
+export const folder = stylex.defineVars({ hue: 'transparent' })
 
 export const font = stylex.defineVars({
   sans: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
