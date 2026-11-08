@@ -13,7 +13,7 @@ import {
   type RedisValue,
 } from '~/lib/redis'
 import type { Connection } from '~/lib/types'
-import { assertRedisReadOnly } from '../redisReadonly'
+import { planRedisReadOnly, RedisReadOnlyViolation, type Probe } from '../redisReadonly'
 import { fingerprint } from './shared'
 
 const strict = new TextDecoder('utf-8', { fatal: true })
@@ -173,6 +173,53 @@ async function pipelined(client: Redis, fill: (p: Exec) => void): Promise<unknow
 
 const call = (client: Redis, ...args: [string, ...(string | Buffer | number)[]]) =>
   client.callBuffer(...args)
+
+type Settled = [Error | null, unknown]
+
+async function settle(client: Redis, argvs: Buffer[][]): Promise<Settled[]> {
+  const pipeline = client.pipeline()
+  for (const [name, ...args] of argvs) pipeline.callBuffer(name!.toString('latin1'), ...args)
+  return ((await pipeline.exec()) ?? []) as Settled[]
+}
+
+const COUNT_OF: Record<string, string> = { list: 'LLEN', set: 'SCARD', zset: 'ZCARD' }
+
+/** A numeric reply, an array summed, nil as 0. */
+const sizeOf = (reply: unknown): number =>
+  Array.isArray(reply)
+    ? reply.reduce<number>((sum, item) => sum + sizeOf(item), 0)
+    : num(reply) || 0
+
+/**
+ * Reads the sizes an allowlist rule asked for, in two pipelined rounds: the probes themselves
+ * (a cardinality starts with TYPE), then each cardinality's count and each failed probe's fallback.
+ */
+async function probeSizes(client: Redis, probes: Probe[]): Promise<number[]> {
+  const first = await settle(
+    client,
+    probes.map((p) => ('cardinality' in p ? [Buffer.from('TYPE'), p.cardinality] : p.argv)),
+  )
+  const second: Buffer[][] = []
+  const steps = probes.map((p, i): { size: number } | { at: number } => {
+    const [error, reply] = first[i]!
+    if ('cardinality' in p) {
+      if (error) throw error
+      const count = COUNT_OF[str(reply)]
+      if (count === undefined) return { size: 0 }
+      return { at: second.push([Buffer.from(count), p.cardinality]) - 1 }
+    }
+    if (!error) return { size: sizeOf(reply) }
+    if (p.fallback === undefined) throw error
+    return { at: second.push(p.fallback) - 1 }
+  })
+  const rest = second.length === 0 ? [] : await settle(client, second)
+  return steps.map((step) => {
+    if ('size' in step) return step.size
+    const [error, reply] = rest[step.at]!
+    if (error) throw error
+    return sizeOf(reply)
+  })
+}
 
 const str = (v: unknown): string =>
   Buffer.isBuffer(v)
@@ -413,15 +460,20 @@ export const redisDriver = {
   },
 
   /**
-   * Runs one command the allowlist accepts. The vetting lives here, so no caller can skip it, and
-   * the allowlist has no command that changes or parks the shared client.
+   * Runs one command the allowlist accepts, after reading the sizes its rule asks for. The vetting
+   * lives here, so no caller can skip it, and the allowlist has no command that changes or parks the
+   * shared client. A size can change between the probe and the command, so a limit is not exact.
    */
   async command(conn: Connection, db: RedisDb, argv: Buffer[]): Promise<RedisReply> {
-    assertRedisReadOnly(argv)
+    const plan = planRedisReadOnly(argv)
     const name = argv[0]?.toString('latin1') ?? ''
     if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('Invalid command name.')
     const client = await clientFor(conn, db)
     try {
+      if (plan.kind === 'measure') {
+        const reason = plan.verdict(await probeSizes(client, plan.probes))
+        if (reason) throw new RedisReadOnlyViolation(reason)
+      }
       return normalizeReply(await call(client, name, ...argv.slice(1)))
     } catch (error) {
       if (error instanceof Error && error.name === 'ReplyError') {
