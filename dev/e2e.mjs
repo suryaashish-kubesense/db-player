@@ -58,7 +58,6 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const pageErrors = []
 page.on('pageerror', (e) => pageErrors.push(e.message))
 const shot = (name) => page.screenshot({ path: `${shots}${name}.png` })
-const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 async function pick(label, option) {
   await page.getByRole('combobox', { name: label }).click()
@@ -95,7 +94,7 @@ async function editCell(row, col, text, ariaName) {
 async function runSql(sql) {
   const editor = page.getByRole('textbox', { name: 'SQL' })
   await editor.fill(sql)
-  await editor.press(`${mod}+Enter`)
+  await editor.press('ControlOrMeta+Enter')
 }
 
 try {
@@ -276,7 +275,7 @@ try {
   await shot('06-mysql-keyless')
 
   // explorer filter + Mod+K
-  await page.keyboard.press(`${mod}+k`)
+  await page.keyboard.press('ControlOrMeta+k')
   await page.getByRole('textbox', { name: 'Filter databases and tables' }).type('order')
   await page.waitForTimeout(500)
   check(
