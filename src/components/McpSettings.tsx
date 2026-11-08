@@ -80,7 +80,7 @@ export function McpSettings() {
     onSuccess: (next) => queryClient.setQueryData(mcpTokenQuery().queryKey, next),
   })
 
-  const url = `${window.location.origin}/mcp`
+  const url = typeof window === 'undefined' ? '/mcp' : `${window.location.origin}/mcp`
   const command = (secret: string) =>
     `claude mcp add --transport http db-player ${url} --header "Authorization: Bearer ${secret}"`
 
