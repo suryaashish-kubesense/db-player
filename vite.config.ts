@@ -35,6 +35,9 @@ export default defineConfig({
       ],
     },
   },
+  staged: {
+    '*': 'vp check --fix',
+  },
   fmt: {
     singleQuote: true,
     semi: false,

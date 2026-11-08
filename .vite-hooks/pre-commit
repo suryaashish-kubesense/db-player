@@ -1,0 +1,2 @@
+vp staged
+pnpm exec tsc --noEmit
