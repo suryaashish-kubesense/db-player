@@ -27,7 +27,7 @@ for (const theme of ['dark', 'light']) {
   await page.getByText('SQL editor').first().click()
   const editor = page.getByRole('textbox', { name: 'SQL' })
   await editor.fill('SELECT id, customer_id, total, status FROM shop.orders LIMIT 20')
-  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.press('ControlOrMeta+Enter')
   await page
     .getByText(/rows?\b/i)
     .first()
