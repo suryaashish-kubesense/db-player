@@ -1,24 +1,36 @@
 import { useForm } from '@tanstack/react-form'
+import { useState } from 'react'
 import * as stylex from '@stylexjs/stylex'
+import { errorMessage } from '~/lib/format'
 import { folderInputSchema, type Folder, type FolderInput } from '~/lib/types'
 import { useSidebarMutations } from '~/lib/mutations'
+import { color } from '../tokens.stylex'
 import { Button } from './ui/Button'
 import { ColorSwatchPicker } from './ui/ColorSwatchPicker'
 import { Dialog, DialogFooter } from './ui/Dialog'
 import { Field } from './ui/Field'
 import { Input } from './ui/Input'
 
-const styles = stylex.create({ form: { display: 'flex', flexDirection: 'column', gap: 14 } })
+const styles = stylex.create({
+  form: { display: 'flex', flexDirection: 'column', gap: 14 },
+  error: { fontSize: 12, color: color.danger, wordBreak: 'break-word' },
+})
 
 export function FolderDialog({ folder, onClose }: { folder?: Folder; onClose: () => void }) {
   const m = useSidebarMutations()
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const form = useForm({
     defaultValues: { name: folder?.name ?? '', color: folder?.color ?? 'blue' } as FolderInput,
     validators: { onChange: folderInputSchema },
     onSubmit: async ({ value }) => {
-      if (folder) await m.updateFolder.mutateAsync({ data: { id: folder.id, input: value } })
-      else await m.createFolder.mutateAsync({ data: value })
-      onClose()
+      setSubmitError(null)
+      try {
+        if (folder) await m.updateFolder.mutateAsync({ data: { id: folder.id, input: value } })
+        else await m.createFolder.mutateAsync({ data: value })
+        onClose()
+      } catch (error) {
+        setSubmitError(errorMessage(error))
+      }
     },
   })
 
@@ -58,6 +70,11 @@ export function FolderDialog({ folder, onClose }: { folder?: Folder; onClose: ()
             </Field>
           )}
         </form.Field>
+        {submitError ? (
+          <div role="alert" {...stylex.props(styles.error)}>
+            {submitError}
+          </div>
+        ) : null}
         <DialogFooter>
           <Button type="button" onClick={onClose}>
             Cancel
