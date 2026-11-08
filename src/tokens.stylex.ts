@@ -22,11 +22,11 @@ export const color = stylex.defineVars({
   selection: { default: '#1d2a3f', '@media (prefers-color-scheme: light)': '#dbe8fb' },
   backdrop: {
     default: 'rgba(0,0,0,0.7)',
-    '@media (prefers-color-scheme: light)': 'rgba(0,0,0,0.35)',
+    '@media (prefers-color-scheme: light)': 'rgba(0,0,0,0.16)',
   },
   shadow: {
     default: 'rgba(0,0,0,0.7)',
-    '@media (prefers-color-scheme: light)': 'rgba(0,0,0,0.18)',
+    '@media (prefers-color-scheme: light)': 'rgba(0,0,0,0.14)',
   },
 })
 
@@ -48,8 +48,8 @@ export const lightTheme = stylex.createTheme(color, {
   dangerBg: '#fef2f2',
   success: '#16a34a',
   selection: '#dbe8fb',
-  backdrop: 'rgba(0,0,0,0.35)',
-  shadow: 'rgba(0,0,0,0.18)',
+  backdrop: 'rgba(0,0,0,0.16)',
+  shadow: 'rgba(0,0,0,0.14)',
 })
 
 export const darkTheme = stylex.createTheme(color, {
@@ -91,7 +91,7 @@ export const space = stylex.defineVars({
   s6: '24px',
 })
 
-export const text = stylex.defineVars({
+export const fontSize = stylex.defineVars({
   xs: '12px',
   sm: '13px',
   md: '14px',
