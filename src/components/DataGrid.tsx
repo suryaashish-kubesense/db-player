@@ -176,12 +176,21 @@ export function DataGrid({
             />
           </div>
         ) : null}
-        {columns.map((c) => (
+        {columns.map((c, i) => (
           <div
-            key={c.name}
+            key={i}
             role="columnheader"
+            tabIndex={onSortChange ? 0 : undefined}
+            aria-sort={
+              sort?.column !== c.name ? 'none' : sort.direction === 'asc' ? 'ascending' : 'descending'
+            }
             {...stylex.props(styles.headCell)}
             onClick={() => onSortChange?.(c.name)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              onSortChange?.(c.name)
+            }}
           >
             <span {...stylex.props(styles.headName)}>
               {c.isKey ? <span {...stylex.props(styles.keyMark)}>key </span> : null}
