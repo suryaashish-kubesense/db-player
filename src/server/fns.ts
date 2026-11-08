@@ -121,6 +121,10 @@ async function writableTable(connectionId: string, database: string, table: stri
   return { conn, driver, schema }
 }
 
+function assertCompleteKey(keyColumns: string[], key: Record<string, unknown>) {
+  if (!keyColumns.every((k) => k in key)) throw new Error('Row key is incomplete.')
+}
+
 export const updateRow = createServerFn({ method: 'POST' })
   .validator(tableRef.extend({ key: rowValues, changes: rowValues }))
   .handler(async ({ data }) => {
@@ -129,21 +133,26 @@ export const updateRow = createServerFn({ method: 'POST' })
       data.database,
       data.table,
     )
-    if (!schema.keyColumns.every((k) => k in data.key)) throw new Error('Row key is incomplete.')
+    assertCompleteKey(schema.keyColumns, data.key)
     await driver.updateRow(conn, data, data.key, data.changes)
   })
 
 export const insertRow = createServerFn({ method: 'POST' })
   .validator(tableRef.extend({ values: rowValues }))
-  .handler(({ data }) => {
-    const { conn, driver } = driverFor(data.connectionId)
-    return driver.insertRow(conn, data, data.values)
+  .handler(async ({ data }) => {
+    const { conn, driver } = await writableTable(data.connectionId, data.database, data.table)
+    await driver.insertRow(conn, data, data.values)
   })
 
 export const deleteRows = createServerFn({ method: 'POST' })
   .validator(tableRef.extend({ keys: z.array(rowValues).min(1) }))
   .handler(async ({ data }) => {
-    const { conn, driver } = await writableTable(data.connectionId, data.database, data.table)
+    const { conn, driver, schema } = await writableTable(
+      data.connectionId,
+      data.database,
+      data.table,
+    )
+    for (const key of data.keys) assertCompleteKey(schema.keyColumns, key)
     await driver.deleteRows(conn, data, data.keys)
   })
 
