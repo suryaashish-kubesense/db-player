@@ -34,11 +34,11 @@ async function open(id, scheme = 'dark') {
     colorScheme: scheme,
   })
   const page = await ctx.newPage()
-  page.on('pageerror', (e) => {
-    if (!e.message.startsWith('Hydration failed')) pageErrors.push(e.message)
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /hydrat|did not match/i.test(m.text())) pageErrors.push(m.text())
   })
-  await page.goto(`${BASE}/c/${id}`, { waitUntil: 'networkidle' })
-  await page.getByRole('link', { name: 'SQL editor' }).click()
+  await page.goto(`${BASE}/c/${id}/sql`, { waitUntil: 'networkidle' })
   const editor = page.getByRole('textbox', { name: 'SQL' })
   await editor.waitFor()
   return { ctx, page, editor }
