@@ -124,5 +124,5 @@ export const media = stylex.defineConsts({
 
 export const font = stylex.defineVars({
   sans: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  mono: 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace',
+  mono: '"Berkeley Mono Variable", Menlo, monospace',
 })
