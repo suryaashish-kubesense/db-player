@@ -317,93 +317,95 @@ export function Sidebar() {
     </div>
   )
 
-  if (!layout.sidebarOpen) return null
-
   return (
-    <aside {...stylex.props(styles.sidebar, styles.width(layout.sidebarWidth))}>
-      <div {...stylex.props(styles.actions)}>
-        <div {...stylex.props(styles.grow)}>
-          <Button variant="primary" fill onClick={() => setDialog({ type: 'connection' })}>
-            <Plus /> New connection
-          </Button>
-        </div>
-        <Tooltip label="New folder">
-          <Button icon aria-label="New folder" onClick={() => setDialog({ type: 'folder' })}>
-            <FolderPlus />
-          </Button>
-        </Tooltip>
-      </div>
-
-      <div {...stylex.props(styles.list)}>
-        {connections.isError ? (
-          <div {...stylex.props(styles.error)}>Could not load connections.</div>
-        ) : null}
-        {connList.length === 0 && folderList.length === 0 ? (
-          <div {...stylex.props(styles.empty)}>
-            No connections yet. Create one to start browsing a database.
-          </div>
-        ) : null}
-
-        {folderList.map((f) => {
-          const inFolder = connList.filter((c) => c.folderId === f.id)
-          return (
-            <div key={f.id}>
-              <ContextMenuArea entries={folderEntries(f)}>
-                {folderHeader(
-                  f.id,
-                  f.name,
-                  inFolder.length,
-                  FOLDER_COLORS[f.color],
-                  <div {...stylex.props(styles.reveal)}>
-                    <DropdownMenu
-                      trigger={
-                        <Button
-                          variant="ghost"
-                          icon
-                          small
-                          aria-label={`Actions for folder ${f.name}`}
-                        >
-                          <Dots />
-                        </Button>
-                      }
-                      entries={folderEntries(f)}
-                    />
-                  </div>,
-                )}
-              </ContextMenuArea>
-              {collapsed.has(f.id) ? null : inFolder.map(renderConnection)}
+    <>
+      {layout.sidebarOpen ? (
+        <aside {...stylex.props(styles.sidebar, styles.width(layout.sidebarWidth))}>
+          <div {...stylex.props(styles.actions)}>
+            <div {...stylex.props(styles.grow)}>
+              <Button variant="primary" fill onClick={() => setDialog({ type: 'connection' })}>
+                <Plus /> New connection
+              </Button>
             </div>
-          )
-        })}
-
-        {ungrouped.length > 0 ? (
-          <div>
-            {folderHeader('__ungrouped__', 'Ungrouped', ungrouped.length, null, null)}
-            {collapsed.has('__ungrouped__') ? null : ungrouped.map(renderConnection)}
+            <Tooltip label="New folder">
+              <Button icon aria-label="New folder" onClick={() => setDialog({ type: 'folder' })}>
+                <FolderPlus />
+              </Button>
+            </Tooltip>
           </div>
-        ) : null}
-      </div>
 
-      <div {...stylex.props(styles.footer)}>
-        <button
-          type="button"
-          {...stylex.props(styles.settings)}
-          onClick={() => setDialog({ type: 'settings' })}
-        >
-          <Settings />
-          <span {...stylex.props(styles.name)}>Settings</span>
-          <Kbd>⌘,</Kbd>
-        </button>
-      </div>
+          <div {...stylex.props(styles.list)}>
+            {connections.isError ? (
+              <div {...stylex.props(styles.error)}>Could not load connections.</div>
+            ) : null}
+            {connList.length === 0 && folderList.length === 0 ? (
+              <div {...stylex.props(styles.empty)}>
+                No connections yet. Create one to start browsing a database.
+              </div>
+            ) : null}
 
-      <ResizeHandle
-        label="Resize sidebar"
-        value={layout.sidebarWidth}
-        min={WIDTH_MIN}
-        max={WIDTH_MAX}
-        defaultValue={DEFAULT_LAYOUT.sidebarWidth}
-        onChange={(w, commit) => update({ sidebarWidth: w }, commit)}
-      />
+            {folderList.map((f) => {
+              const inFolder = connList.filter((c) => c.folderId === f.id)
+              return (
+                <div key={f.id}>
+                  <ContextMenuArea entries={folderEntries(f)}>
+                    {folderHeader(
+                      f.id,
+                      f.name,
+                      inFolder.length,
+                      FOLDER_COLORS[f.color],
+                      <div {...stylex.props(styles.reveal)}>
+                        <DropdownMenu
+                          trigger={
+                            <Button
+                              variant="ghost"
+                              icon
+                              small
+                              aria-label={`Actions for folder ${f.name}`}
+                            >
+                              <Dots />
+                            </Button>
+                          }
+                          entries={folderEntries(f)}
+                        />
+                      </div>,
+                    )}
+                  </ContextMenuArea>
+                  {collapsed.has(f.id) ? null : inFolder.map(renderConnection)}
+                </div>
+              )
+            })}
+
+            {ungrouped.length > 0 ? (
+              <div>
+                {folderHeader('__ungrouped__', 'Ungrouped', ungrouped.length, null, null)}
+                {collapsed.has('__ungrouped__') ? null : ungrouped.map(renderConnection)}
+              </div>
+            ) : null}
+          </div>
+
+          <div {...stylex.props(styles.footer)}>
+            <button
+              type="button"
+              {...stylex.props(styles.settings)}
+              onClick={() => setDialog({ type: 'settings' })}
+            >
+              <Settings />
+              <span {...stylex.props(styles.name)}>Settings</span>
+              <Kbd>⌘,</Kbd>
+            </button>
+          </div>
+
+          <ResizeHandle
+            label="Resize sidebar"
+            value={layout.sidebarWidth}
+            min={WIDTH_MIN}
+            max={WIDTH_MAX}
+            defaultValue={DEFAULT_LAYOUT.sidebarWidth}
+            onChange={(w, commit) => update({ sidebarWidth: w }, commit)}
+          />
+        </aside>
+      ) : null}
 
       {dialog?.type === 'settings' ? <SettingsDialog onClose={() => setDialog(null)} /> : null}
       {dialog?.type === 'folder' ? (
@@ -445,6 +447,6 @@ export function Sidebar() {
           }}
         />
       ) : null}
-    </aside>
+    </>
   )
 }

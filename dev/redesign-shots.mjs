@@ -89,8 +89,17 @@ for (const theme of ['dark', 'light']) {
   check(`${theme}: collapsed state is server-rendered`, !html.includes('<aside'))
   await page.reload({ waitUntil: 'networkidle' })
   check(`${theme}: collapsed kept on reload`, (await page.getByRole('complementary').count()) === 0)
+  await page.keyboard.press('ControlOrMeta+,')
+  await page.getByRole('dialog').waitFor()
+  check(
+    `${theme}: Settings opens while sidebar hidden`,
+    (await page.getByRole('dialog').count()) === 1,
+  )
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
   await page.keyboard.press('ControlOrMeta+b')
   await page.getByRole('complementary').waitFor()
+  check(`${theme}: no stray dialog after reopen`, (await page.getByRole('dialog').count()) === 0)
   check(
     `${theme}: width survives collapse and reopen`,
     Math.abs((await page.getByRole('complementary').boundingBox()).width - widthAfter) <= 1,
