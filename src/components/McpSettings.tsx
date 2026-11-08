@@ -38,17 +38,34 @@ const styles = stylex.create({
 
 const MASK = '•'.repeat(43)
 
+type CopyState = 'idle' | 'copied' | 'failed'
+
+const COPY_CAPTION: Record<CopyState, (caption: string) => string> = {
+  idle: (caption) => caption,
+  copied: () => 'Copied',
+  failed: () => 'Copy failed',
+}
+
 function CopyButton({ text, label, caption }: { text: string; label: string; caption?: string }) {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<CopyState>('idle')
   const copy = async () => {
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      setState('failed')
+    }
+    setTimeout(() => setState('idle'), 1500)
   }
   return (
-    <Button small icon={!caption} aria-label={label} onClick={() => void copy()}>
+    <Button
+      small
+      icon={!caption}
+      aria-label={state === 'failed' ? `${label} failed` : label}
+      onClick={() => void copy()}
+    >
       <Copy />
-      {caption ? (copied ? 'Copied' : caption) : null}
+      {caption ? COPY_CAPTION[state](caption) : null}
     </Button>
   )
 }

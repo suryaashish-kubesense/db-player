@@ -712,6 +712,16 @@ check(
   'copy token puts the token on the clipboard',
   (await page.evaluate(() => navigator.clipboard.readText())) === stored,
 )
+await page.evaluate(() => {
+  navigator.clipboard.writeText = () => Promise.reject(new Error('denied'))
+})
+await page.getByRole('button', { name: 'Copy command' }).click()
+const failedButton = page.getByRole('button', { name: 'Copy command failed' })
+await failedButton.waitFor({ timeout: 1000 }).catch(() => {})
+check(
+  'a rejected clipboard write shows Copy failed instead of an unhandled rejection',
+  (await failedButton.innerText().catch(() => '')).trim() === 'Copy failed',
+)
 await page.getByRole('button', { name: 'Regenerate token' }).click()
 await page
   .getByRole('alertdialog')
