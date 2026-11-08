@@ -3,6 +3,7 @@ import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanst
 import * as stylex from '@stylexjs/stylex'
 import { useEffect } from 'react'
 import { Sidebar } from '~/components/Sidebar'
+import { TopProgress } from '~/components/TopProgress'
 import { connectionsQuery, foldersQuery } from '~/lib/queries'
 import appCss from '../styles.css?url'
 import { color, font } from '../tokens.stylex'
@@ -44,6 +45,7 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body {...stylex.props(styles.body)}>
+        <TopProgress />
         <div {...stylex.props(styles.shell)}>
           <Sidebar />
           <main {...stylex.props(styles.main)}>

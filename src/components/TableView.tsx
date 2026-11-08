@@ -76,6 +76,15 @@ const styles = stylex.create({
     wordBreak: 'break-word',
     flexShrink: 0,
   },
+  gridBody: {
+    flex: 1,
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    transitionProperty: 'opacity',
+    transitionDuration: '150ms',
+  },
+  dimmed: { opacity: 0.5, pointerEvents: 'none', transitionDelay: '150ms' },
   structure: { overflow: 'auto', padding: 12 },
   table: { borderCollapse: 'collapse', fontSize: 12 },
   th: {
@@ -248,15 +257,17 @@ export function TableView({ connectionId, database, table }: Props) {
           {errorMessage(rows.error)}
         </div>
       ) : null}
-      <DataGrid
-        columns={columns}
-        rows={data}
-        sort={sort}
-        onSortChange={toggleSort}
-        onCommit={editable ? onCommit : undefined}
-        selected={editable ? selected : undefined}
-        onSelectedChange={editable ? setSelected : undefined}
-      />
+      <div {...stylex.props(styles.gridBody, rows.isFetching && styles.dimmed)}>
+        <DataGrid
+          columns={columns}
+          rows={data}
+          sort={sort}
+          onSortChange={toggleSort}
+          onCommit={editable ? onCommit : undefined}
+          selected={editable ? selected : undefined}
+          onSelectedChange={editable ? setSelected : undefined}
+        />
+      </div>
     </div>
   )
 

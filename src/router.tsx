@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { createRouter } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { PendingPane } from './components/PendingPane'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
@@ -12,6 +13,9 @@ export function getRouter() {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: 'intent',
+    defaultPendingMs: 200,
+    defaultPendingMinMs: 300,
+    defaultPendingComponent: PendingPane,
   })
   setupRouterSsrQueryIntegration({ router, queryClient })
   return router
