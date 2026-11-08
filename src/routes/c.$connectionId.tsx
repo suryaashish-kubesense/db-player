@@ -24,7 +24,7 @@ function ConnectionLayout() {
     return <EmptyState title="Connection not found" hint="It may have been deleted." />
   return (
     <>
-      <Explorer connection={connection} />
+      <Explorer key={connection.id} connection={connection} />
       <div {...stylex.props(styles.content)}>
         <Outlet />
       </div>
