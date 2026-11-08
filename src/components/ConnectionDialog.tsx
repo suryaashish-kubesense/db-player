@@ -173,6 +173,7 @@ export function ConnectionDialog({
               <Field label="Port" error={err(f.state.meta)}>
                 <Input
                   name="port"
+                  mono
                   inputMode="numeric"
                   value={String(f.state.value)}
                   onBlur={f.handleBlur}

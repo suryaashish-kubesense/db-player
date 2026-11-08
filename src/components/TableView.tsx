@@ -21,6 +21,7 @@ import { Button } from './ui/Button'
 import { ChevronLeft, ChevronRight, Key, Plus, Refresh, Trash } from './ui/icons'
 import { Input } from './ui/Input'
 import { Tabs } from './ui/Tabs'
+import { Num } from './ui/Num'
 
 const PAGE_SIZE = 200
 const NO_SELECTION: ReadonlySet<number> = new Set()
@@ -57,7 +58,6 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     color: color.muted,
     whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
     transitionProperty: 'opacity',
     transitionDuration: duration.popup,
     transitionTimingFunction: ease.out,
@@ -235,7 +235,10 @@ export function TableView({ connectionId, database, table }: Props) {
             variant="danger"
             onClick={() => setPendingDelete([...selected].map((i) => keyOf(data[i] ?? [])))}
           >
-            <Trash /> Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}
+            <Trash />
+            <span>
+              Delete <Num>{selected.size}</Num> {selected.size === 1 ? 'row' : 'rows'}
+            </span>
           </Button>
         ) : null}
         <Button disabled={!editable} onClick={() => setAdding(true)}>
@@ -243,7 +246,10 @@ export function TableView({ connectionId, database, table }: Props) {
         </Button>
         <div {...stylex.props(styles.pager)}>
           <span {...stylex.props(styles.info, rows.isFetching && styles.infoBusy)}>
-            {from}–{to} of {total} · {rows.data?.result.elapsedMs ?? 0} ms
+            <Num>
+              {from}–{to}
+            </Num>{' '}
+            of <Num>{total}</Num> · <Num>{rows.data?.result.elapsedMs ?? 0}</Num> ms
           </span>
           <div {...stylex.props(styles.buttons)}>
             <Button
@@ -358,7 +364,13 @@ export function TableView({ connectionId, database, table }: Props) {
       {pendingDelete ? (
         <ConfirmDialog
           title="Delete rows"
-          message={`Delete ${pendingDelete.length} selected row${pendingDelete.length === 1 ? '' : 's'} from ${database}.${table}? This cannot be undone.`}
+          message={
+            <>
+              Delete <Num>{pendingDelete.length}</Num> selected row
+              {pendingDelete.length === 1 ? '' : 's'} from {database}.{table}? This cannot be
+              undone.
+            </>
+          }
           confirmLabel="Delete rows"
           busy={remove.isPending}
           onCancel={() => setPendingDelete(null)}

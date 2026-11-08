@@ -22,7 +22,7 @@ const styles = stylex.create({
     transitionTimingFunction: ease.out,
     '::placeholder': { color: color.faint },
   },
-  mono: { fontFamily: font.mono },
+  mono: { fontFamily: font.mono, fontVariantNumeric: 'tabular-nums' },
 })
 
 type Props = Omit<ComponentProps<typeof BaseInput>, 'className' | 'style'> & {

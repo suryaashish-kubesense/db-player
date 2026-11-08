@@ -11,6 +11,7 @@ import { Button } from './ui/Button'
 import { Play } from './ui/icons'
 import { Textarea } from './ui/Input'
 import { Kbd } from './ui/Kbd'
+import { Num } from './ui/Num'
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -43,7 +44,6 @@ const styles = stylex.create({
     borderBottomColor: color.border,
   },
   resultsLabel: { fontWeight: 500, color: color.text },
-  status: { fontVariantNumeric: 'tabular-nums' },
   results: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
   error: {
     margin: space.s3,
@@ -64,10 +64,38 @@ const styles = stylex.create({
 
 type Outcome = { ok: true; result: QueryResult } | { ok: false; error: string }
 
-function summary(result: QueryResult): string {
+function Summary({ result }: { result: QueryResult }) {
+  const elapsed = (
+    <>
+      {' · '}
+      <Num>{result.elapsedMs}</Num> ms
+    </>
+  )
   if (result.columns.length > 0)
-    return `${result.rowCount} row${result.rowCount === 1 ? '' : 's'}${result.truncated ? ' (truncated at 1000)' : ''} · ${result.elapsedMs} ms`
-  return `OK${result.affectedRows !== undefined ? ` · ${result.affectedRows} rows affected` : ''} · ${result.elapsedMs} ms`
+    return (
+      <>
+        <Num>{result.rowCount}</Num> row{result.rowCount === 1 ? '' : 's'}
+        {result.truncated ? (
+          <>
+            {' '}
+            (truncated at <Num>1000</Num>)
+          </>
+        ) : null}
+        {elapsed}
+      </>
+    )
+  return (
+    <>
+      OK
+      {result.affectedRows !== undefined ? (
+        <>
+          {' · '}
+          <Num>{result.affectedRows}</Num> rows affected
+        </>
+      ) : null}
+      {elapsed}
+    </>
+  )
 }
 
 export function SqlEditor({ connectionId }: { connectionId: string }) {
@@ -121,7 +149,7 @@ export function SqlEditor({ connectionId }: { connectionId: string }) {
       </div>
       <div {...stylex.props(styles.resultsHeader)}>
         <span {...stylex.props(styles.resultsLabel)}>Results</span>
-        <span {...stylex.props(styles.status)}>{result ? summary(result) : ''}</span>
+        <span>{result ? <Summary result={result} /> : null}</span>
       </div>
       <div {...stylex.props(styles.results)}>
         {outcome && !outcome.ok ? (

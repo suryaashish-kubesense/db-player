@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { errorMessage } from '~/lib/format'
 import { color } from '../tokens.stylex'
 import { Button } from './ui/Button'
@@ -19,7 +19,7 @@ export function ConfirmDialog({
   onCancel,
 }: {
   title: string
-  message: string
+  message: ReactNode
   confirmLabel: string
   busy?: boolean
   /** A rejection keeps the dialog open and is shown in it. */

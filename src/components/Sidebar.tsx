@@ -28,6 +28,7 @@ import { Kbd } from './ui/Kbd'
 import { ContextMenuArea, DropdownMenu, type MenuEntry } from './ui/Menu'
 import { ResizeHandle } from './ui/ResizeHandle'
 import { Tooltip } from './ui/Tooltip'
+import { Num } from './ui/Num'
 
 const styles = stylex.create({
   sidebar: {
@@ -347,7 +348,9 @@ export function Sidebar() {
         </span>
         {dot ? <span {...stylex.props(styles.dot(dot))} /> : null}
         <span {...stylex.props(styles.name)}>{label}</span>
-        <span {...stylex.props(styles.meta)}>{count}</span>
+        <span {...stylex.props(styles.meta)}>
+          <Num>{count}</Num>
+        </span>
       </button>
       {menu}
     </div>
