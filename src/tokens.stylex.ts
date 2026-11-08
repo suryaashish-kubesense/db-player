@@ -78,6 +78,48 @@ export const radius = stylex.defineVars({
   sm: '4px',
   md: '6px',
   lg: '8px',
+  xl: '10px',
+  full: '999px',
+})
+
+export const space = stylex.defineVars({
+  s1: '4px',
+  s2: '8px',
+  s3: '12px',
+  s4: '16px',
+  s5: '20px',
+  s6: '24px',
+})
+
+export const text = stylex.defineVars({
+  xs: '12px',
+  sm: '13px',
+  md: '14px',
+})
+
+export const size = stylex.defineVars({
+  row: '28px',
+  rowSm: '24px',
+  bar: '40px',
+  iconSm: '14px',
+  iconMd: '16px',
+})
+
+export const ease = stylex.defineVars({
+  out: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  inOut: 'cubic-bezier(0.77, 0, 0.175, 1)',
+})
+
+export const duration = stylex.defineVars({
+  press: '120ms',
+  popup: '150ms',
+  dialog: '200ms',
+  exit: '100ms',
+})
+
+export const media = stylex.defineConsts({
+  hover: '@media (hover: hover) and (pointer: fine)',
+  noHover: '@media (hover: none), (pointer: coarse)',
 })
 
 export const font = stylex.defineVars({
