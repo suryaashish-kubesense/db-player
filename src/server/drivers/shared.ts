@@ -1,4 +1,4 @@
-import type { Cell } from '~/lib/types'
+import type { Cell, SqlSchema } from '~/lib/types'
 
 export const DEFAULT_ROW_CAP = 1000
 
@@ -13,4 +13,16 @@ export function normalizeCell(value: unknown): Cell {
 
 export function fingerprint(parts: unknown[]): string {
   return JSON.stringify(parts)
+}
+
+export const SQL_SCHEMA_ROW_CAP = 30_000
+
+/** Database and table names are user data, so they key prototype-free objects. */
+export function groupColumns(rows: Record<string, unknown>[]): SqlSchema {
+  const schema: SqlSchema = Object.create(null)
+  for (const r of rows) {
+    const tables = (schema[String(r.db)] ??= Object.create(null))
+    ;(tables[String(r.tbl)] ??= []).push({ name: String(r.col), type: String(r.type) })
+  }
+  return schema
 }

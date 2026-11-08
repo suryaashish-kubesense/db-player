@@ -4,6 +4,7 @@ import {
   getDatabases,
   getFolders,
   getRows,
+  getSqlSchema,
   getTableSchema,
   getTables,
 } from '~/server/fns'
@@ -50,5 +51,13 @@ export const rowsQuery = (params: RowsParams) =>
   queryOptions({
     queryKey: ['rows', params.connectionId, params.database, params.table, params],
     queryFn: () => getRows({ data: params }),
+    retry: false,
+  })
+
+export const sqlSchemaQuery = (connectionId: string) =>
+  queryOptions({
+    queryKey: ['sqlSchema', connectionId],
+    queryFn: () => getSqlSchema({ data: { connectionId } }),
+    staleTime: 10 * 60_000,
     retry: false,
   })

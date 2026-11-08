@@ -14,7 +14,7 @@ import type {
   TableInfo,
   TableSchema,
 } from '~/lib/types'
-import { fingerprint, normalizeCell } from './shared'
+import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns, normalizeCell } from './shared'
 import type { Driver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
@@ -209,6 +209,20 @@ export const mysqlDriver: Driver = {
           ? 'This table has no primary key, so rows cannot be addressed safely. Editing is disabled.'
           : null,
     }
+  },
+
+  async sqlSchema(conn) {
+    const rows = await rowsOf(
+      getPool(conn),
+      `SELECT table_schema AS db, table_name AS tbl, column_name AS col, column_type AS type
+         FROM information_schema.columns
+        WHERE table_schema NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema')
+           OR table_schema = ?
+        ORDER BY table_schema = ? DESC, table_schema, table_name, ordinal_position
+        LIMIT ${SQL_SCHEMA_ROW_CAP}`,
+      [conn.database ?? '', conn.database ?? ''],
+    )
+    return { defaultDatabase: conn.database || null, schema: groupColumns(rows) }
   },
 
   query(conn, sql, { limit }) {

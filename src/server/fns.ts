@@ -85,6 +85,13 @@ export const getDatabases = createServerFn({ method: 'GET' })
     return driver.listDatabases(conn)
   })
 
+export const getSqlSchema = createServerFn({ method: 'GET' })
+  .validator(z.object({ connectionId: z.string() }))
+  .handler(({ data }) => {
+    const { conn, driver } = driverFor(data.connectionId)
+    return driver.sqlSchema(conn)
+  })
+
 export const getTables = createServerFn({ method: 'GET' })
   .validator(z.object({ connectionId: z.string(), database: z.string() }))
   .handler(({ data }) => {
