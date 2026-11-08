@@ -1,0 +1,417 @@
+import {
+  columnResizingFeature,
+  columnSizingFeature,
+  createColumnHelper,
+  tableFeatures,
+  useTable,
+} from '@tanstack/react-table'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { useHotkey } from '@tanstack/react-hotkeys'
+import * as stylex from '@stylexjs/stylex'
+import { useRef, useState } from 'react'
+import { formatCell } from '~/lib/format'
+import type { Cell, OrderBy } from '~/lib/types'
+import { isNumericType } from '~/lib/numeric'
+import { color, duration, ease, font, fontSize, media } from '../tokens.stylex'
+import { PendingPane } from './PendingPane'
+import { Checkbox } from './ui/Checkbox'
+import { ArrowDown, ArrowUp, Key } from './ui/icons'
+import { Input } from './ui/Input'
+
+const ROW_HEIGHT = 28
+const HEAD_HEIGHT = 36
+const SELECT_WIDTH = 36
+const MIN_WIDTH = 72
+const MAX_WIDTH = 360
+const SAMPLE_ROWS = 50
+const MONO_GLYPH = 7.2
+
+const styles = stylex.create({
+  scroller: {
+    flex: 1,
+    minHeight: 0,
+    overflow: 'auto',
+    position: 'relative',
+    backgroundColor: color.bg,
+  },
+  inner: (width: number, height: number) => ({ width, height, position: 'relative' }),
+  headRow: (template: string, width: number) => ({
+    display: 'grid',
+    gridTemplateColumns: template,
+    width,
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
+    height: HEAD_HEIGHT,
+    backgroundColor: color.surface,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.borderStrong,
+  }),
+  headCell: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    paddingInline: 10,
+    minWidth: 0,
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': { default: null, [media.hover]: color.hover },
+      ':focus-visible': color.hover,
+    },
+    transitionProperty: 'background-color',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
+  },
+  headNumeric: { alignItems: 'flex-end' },
+  selectHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headName: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '100%',
+    fontSize: fontSize.xs,
+    fontWeight: 600,
+  },
+  headText: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  headIcon: { display: 'flex', flexShrink: 0, color: color.muted },
+  headType: {
+    maxWidth: '100%',
+    fontSize: 11,
+    color: color.muted,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  resizer: {
+    position: 'absolute',
+    top: 0,
+    right: -4,
+    bottom: 0,
+    width: 9,
+    zIndex: 3,
+    cursor: 'col-resize',
+    touchAction: 'none',
+    display: 'flex',
+    justifyContent: 'center',
+  },
+  resizerLine: {
+    width: 1,
+    height: '100%',
+    backgroundColor: {
+      default: color.border,
+      ':hover': { default: null, [media.hover]: color.muted },
+    },
+  },
+  resizerActive: { backgroundColor: color.muted, width: 2 },
+  row: (template: string, width: number, y: number) => ({
+    display: 'grid',
+    gridTemplateColumns: template,
+    width,
+    height: ROW_HEIGHT,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    transform: `translateY(${y}px)`,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': { default: null, [media.hover]: color.hover },
+    },
+  }),
+  rowSelected: { backgroundColor: color.selection },
+  cell: {
+    display: 'flex',
+    alignItems: 'center',
+    paddingInline: 10,
+    minWidth: 0,
+    fontFamily: font.mono,
+    fontSize: fontSize.xs,
+    fontVariantNumeric: 'tabular-nums',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: color.border,
+  },
+  numeric: { justifyContent: 'flex-end' },
+  selectCell: { justifyContent: 'center', paddingInline: 0 },
+  editable: { cursor: 'cell' },
+  null: { color: color.muted, fontStyle: 'italic' },
+  editing: { padding: 0, overflow: 'visible' },
+  empty: { padding: 24, color: color.muted, fontSize: fontSize.xs },
+})
+
+export type GridColumn = { name: string; type: string; nullable?: boolean; isKey?: boolean }
+
+type Props = {
+  columns: GridColumn[]
+  rows: Cell[][]
+  /** True until the first page arrives; shows a loading state instead of "No rows.". */
+  loading?: boolean
+  sort?: OrderBy
+  onSortChange?: (column: string) => void
+  /** Enables inline editing; resolves once the value is persisted, rejects with the failure. */
+  onCommit?: (rowIndex: number, column: GridColumn, value: string | null) => Promise<void>
+  selected?: ReadonlySet<number>
+  onSelectedChange?: (selected: Set<number>) => void
+}
+
+const features = tableFeatures({ columnSizingFeature, columnResizingFeature })
+const helper = createColumnHelper<typeof features, Cell[]>()
+
+const isNumeric = (c: GridColumn) => isNumericType(c.type)
+
+/** Widths from the header, the type label and the first rows, so nothing is clipped on load. */
+function measure(columns: GridColumn[], rows: Cell[][]): number[] {
+  const sample = rows.slice(0, SAMPLE_ROWS)
+  return columns.map((c, i) => {
+    const head = c.name.length * 7.4 + 20 + (c.isKey ? 18 : 0) + 18
+    const type = c.type.length * 7.2 + 20
+    const body =
+      sample.reduce((max, row) => Math.max(max, Math.min(formatCell(row[i]).length, 60)), 0) *
+        MONO_GLYPH +
+      20
+    return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, head, type, body)))
+  })
+}
+
+/** Remounts when the column set changes, so measured and user-set widths never leak across results. */
+export function DataGrid(props: Props) {
+  return <Grid key={props.columns.map((c) => c.name).join('\u0000')} {...props} />
+}
+
+function Grid({
+  columns,
+  rows,
+  loading,
+  sort,
+  onSortChange,
+  onCommit,
+  selected,
+  onSelectedChange,
+}: Props) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [editing, setEditing] = useState<{ row: number; col: number; original: string } | null>(
+    null,
+  )
+  const [draft, setDraft] = useState('')
+  const [measured, setMeasured] = useState<number[] | null>(null)
+  if (measured === null && rows.length > 0) setMeasured(measure(columns, rows))
+  const sizes = measured ?? measure(columns, [])
+
+  const tableColumns = helper.columns(
+    columns.map((c, i) =>
+      helper.accessor((row) => row[i], {
+        id: String(i),
+        header: c.name,
+        size: sizes[i],
+        minSize: 48,
+        maxSize: 1200,
+      }),
+    ),
+  )
+  const table = useTable({
+    features,
+    columns: tableColumns,
+    data: rows,
+    columnResizeMode: 'onChange',
+  })
+  const tableRows = table.getRowModel().rows
+  const headers = table.getHeaderGroups()[0]?.headers ?? []
+
+  const virtualizer = useVirtualizer({
+    count: tableRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12,
+  })
+
+  useHotkey('Escape', () => setEditing(null), { enabled: editing !== null })
+
+  const selectable = selected !== undefined && onSelectedChange !== undefined
+  const columnWidths = headers.map((h) => h.getSize())
+  const template = `${selectable ? `${SELECT_WIDTH}px ` : ''}${columnWidths.map((w) => `${w}px`).join(' ')}`
+  const width = (selectable ? SELECT_WIDTH : 0) + columnWidths.reduce((a, b) => a + b, 0)
+
+  const commit = async () => {
+    if (!editing || !onCommit) return
+    const column = columns[editing.col]
+    if (!column) return
+    const { row, original } = editing
+    setEditing(null)
+    if (draft === original) return
+    const value = draft === '' && column.nullable ? null : draft
+    await onCommit(row, column, value)
+  }
+
+  const allSelected = rows.length > 0 && selected?.size === rows.length
+
+  return (
+    <div ref={scrollRef} {...stylex.props(styles.scroller)}>
+      <div {...stylex.props(styles.headRow(template, width))} role="row">
+        {selectable ? (
+          <div {...stylex.props(styles.selectHead)}>
+            <Checkbox
+              ariaLabel="Select all rows"
+              checked={allSelected}
+              onCheckedChange={(on) =>
+                onSelectedChange(on ? new Set(rows.map((_, i) => i)) : new Set())
+              }
+            />
+          </div>
+        ) : null}
+        {headers.map((header, i) => {
+          const c = columns[i]
+          if (!c) return null
+          const sorted = sort?.column === c.name ? sort.direction : null
+          return (
+            <div
+              key={header.id}
+              role="columnheader"
+              tabIndex={onSortChange ? 0 : undefined}
+              aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}
+              {...stylex.props(styles.headCell, isNumeric(c) && styles.headNumeric)}
+              onClick={() => onSortChange?.(c.name)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return
+                e.preventDefault()
+                onSortChange?.(c.name)
+              }}
+            >
+              <span {...stylex.props(styles.headName)}>
+                {c.isKey ? (
+                  <span {...stylex.props(styles.headIcon)} role="img" aria-label="Key column">
+                    <Key />
+                  </span>
+                ) : null}
+                <span {...stylex.props(styles.headText)}>{c.name}</span>
+                {sorted ? (
+                  <span {...stylex.props(styles.headIcon)}>
+                    {sorted === 'asc' ? <ArrowUp /> : <ArrowDown />}
+                  </span>
+                ) : null}
+              </span>
+              <span {...stylex.props(styles.headType)}>{c.type}</span>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`Resize ${c.name}`}
+                {...stylex.props(styles.resizer)}
+                onMouseDown={header.getResizeHandler()}
+                onTouchStart={header.getResizeHandler()}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  header.column.resetSize()
+                }}
+              >
+                <div
+                  {...stylex.props(
+                    styles.resizerLine,
+                    header.column.getIsResizing() && styles.resizerActive,
+                  )}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {rows.length === 0 ? (
+        loading ? (
+          <PendingPane />
+        ) : (
+          <div {...stylex.props(styles.empty)}>No rows.</div>
+        )
+      ) : null}
+
+      <div {...stylex.props(styles.inner(width, virtualizer.getTotalSize()))}>
+        {virtualizer.getVirtualItems().map((item) => {
+          const row = tableRows[item.index]
+          if (!row) return null
+          const isSelected = selected?.has(item.index) ?? false
+          return (
+            <div
+              key={row.id}
+              role="row"
+              data-row={item.index}
+              {...stylex.props(
+                styles.row(template, width, item.start),
+                isSelected && styles.rowSelected,
+              )}
+            >
+              {selectable ? (
+                <div {...stylex.props(styles.cell, styles.selectCell)}>
+                  <Checkbox
+                    ariaLabel={`Select row ${item.index + 1}`}
+                    checked={isSelected}
+                    onCheckedChange={(on) => {
+                      const next = new Set(selected)
+                      if (on) next.add(item.index)
+                      else next.delete(item.index)
+                      onSelectedChange(next)
+                    }}
+                  />
+                </div>
+              ) : null}
+              {row.getAllCells().map((cell, colIndex) => {
+                const value = cell.getValue()
+                const column = columns[colIndex]
+                const isEditing = editing?.row === item.index && editing.col === colIndex
+                return (
+                  <div
+                    key={cell.id}
+                    role="gridcell"
+                    {...stylex.props(
+                      styles.cell,
+                      column && isNumeric(column) && styles.numeric,
+                      onCommit && styles.editable,
+                      value === null && styles.null,
+                      isEditing && styles.editing,
+                    )}
+                    title={formatCell(value)}
+                    onDoubleClick={() => {
+                      if (!onCommit) return
+                      const text = value === null || value === undefined ? '' : formatCell(value)
+                      setDraft(text)
+                      setEditing({ row: item.index, col: colIndex, original: text })
+                    }}
+                  >
+                    {isEditing ? (
+                      <Input
+                        autoFocus
+                        aria-label={`Edit ${columns[colIndex]?.name ?? 'cell'}`}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onBlur={() => setEditing(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            void commit()
+                          }
+                        }}
+                      />
+                    ) : (
+                      formatCell(value)
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

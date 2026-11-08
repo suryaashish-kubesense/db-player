@@ -1,0 +1,48 @@
+{
+  "name": "db-player",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "vp config --hooks --no-agent",
+    "dev": "vp dev",
+    "build": "vp build",
+    "start": "vp preview",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "typecheck": "tsc --noEmit",
+    "db:up": "bash dev/db-up.sh",
+    "e2e": "node dev/e2e.mjs"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@clickhouse/client": "^1.25.0",
+    "@stylexjs/stylex": "^0.19.1",
+    "@tanstack/react-form": "^1.33.5",
+    "@tanstack/react-hotkeys": "^0.22.0",
+    "@tanstack/react-pacer": "^0.24.1",
+    "@tanstack/react-query": "^5.107.1",
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-router-ssr-query": "^1.167.3",
+    "@tanstack/react-start": "^1.169.4",
+    "@tanstack/react-table": "^9.3.1",
+    "@tanstack/react-virtual": "^3.14.26",
+    "mysql2": "^3.24.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@rolldown/plugin-babel": "^0.3.0",
+    "@stylexjs/unplugin": "^0.19.1",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "playwright": "^1.65.0",
+    "typescript": "^7.0.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

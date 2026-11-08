@@ -1,0 +1,9 @@
+node_modules
+dist
+.output
+.nitro
+.tanstack
+data
+dev/screenshots
+*.log
+src/routeTree.gen.ts
