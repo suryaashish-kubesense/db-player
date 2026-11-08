@@ -115,9 +115,9 @@ function named(label: string, type: string, detail: string): Completion {
 const key = (name: string) => name.replaceAll('.', '\\.')
 
 function namespace(data: SqlSchemaResult | undefined): SQLNamespace {
-  const out: Record<string, SQLNamespace> = {}
+  const out: Record<string, SQLNamespace> = Object.create(null)
   for (const [db, tables] of Object.entries(data?.schema ?? {})) {
-    const children: Record<string, SQLNamespace> = {}
+    const children: Record<string, SQLNamespace> = Object.create(null)
     for (const [table, columns] of Object.entries(tables)) {
       children[key(table)] = {
         self: named(table, 'class', 'table'),
