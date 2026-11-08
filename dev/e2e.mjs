@@ -1,6 +1,7 @@
 // End to end check against the dev server (3700) and the docker databases from dev/db-up.sh.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { chromium } from 'playwright'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3700'
@@ -23,10 +24,18 @@ const ch = (sql) =>
 
 const appDb =
   process.env.DB_PLAYER_DATA ?? new URL('../data/db-player.sqlite', import.meta.url).pathname
-execFileSync('sqlite3', [
-  appDb,
-  "DELETE FROM connections WHERE name IN ('mysql-shop','ch-shop'); DELETE FROM folders WHERE name IN ('Local','Local DBs','Scratch');",
-])
+if (existsSync(appDb)) {
+  const db = new DatabaseSync(appDb)
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE name IN ('connections', 'folders')")
+    .all()
+  if (tables.length === 2) {
+    db.exec(
+      "DELETE FROM connections WHERE name IN ('mysql-shop','ch-shop'); DELETE FROM folders WHERE name IN ('Local','Local DBs','Scratch');",
+    )
+  }
+  db.close()
+}
 
 let failures = 0
 function check(name, ok, detail = '') {
@@ -374,6 +383,7 @@ try {
     "UPDATE shop.customers SET name='Ada Lovelace' WHERE id=1; UPDATE shop.customers SET email='linus@example.com' WHERE id=3; UPDATE shop.customers SET country='US' WHERE id=2",
   )
   ch("ALTER TABLE shop.events UPDATE user='user1' WHERE id=2 SETTINGS mutations_sync=2")
+  ch('ALTER TABLE shop.events UPDATE amount=3.0 WHERE id=3 SETTINGS mutations_sync=2')
 } catch (error) {
   failures++
   console.log('FAIL unexpected', error.message)
