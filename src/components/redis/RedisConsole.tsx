@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as stylex from '@stylexjs/stylex'
-import { useDebouncer } from '@tanstack/react-pacer'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorMessage } from '~/lib/format'
 import { redisCommandNamesQuery, redisDatabasesQuery } from '~/lib/queries'
@@ -13,6 +12,7 @@ import {
 } from '~/lib/redis'
 import { COMMON_REDIS_COMMANDS, formatReplyCli } from '~/lib/redisCommands'
 import type { ConnectionSummary, TabOf } from '~/lib/types'
+import { useDraftSaver } from '~/lib/useDraftSaver'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { runRedisCommand } from '~/server/fns'
 import { color, font, fontSize, radius, size, space } from '../../tokens.stylex'
@@ -22,7 +22,6 @@ import { Input } from '../ui/Input'
 import { Num } from '../ui/Num'
 import { Select } from '../ui/Select'
 
-const DRAFT_SAVE_MS = 500
 const HISTORY_LIMIT = 50
 const SUGGESTION_LIMIT = 8
 
@@ -92,8 +91,8 @@ const styles = stylex.create({
     bottom: '100%',
     zIndex: 3,
     minWidth: 220,
-    marginBottom: 4,
-    padding: 4,
+    marginBottom: space.s1,
+    padding: space.s1,
     display: 'flex',
     flexDirection: 'column',
     backgroundColor: color.raised,
@@ -104,7 +103,7 @@ const styles = stylex.create({
   },
   suggestion: {
     height: size.rowSm,
-    paddingInline: 8,
+    paddingInline: space.s2,
     display: 'flex',
     alignItems: 'center',
     fontFamily: font.mono,
@@ -150,20 +149,7 @@ export function RedisConsole({
   const inputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const saveDraft = useDebouncer((sql: string) => void actions.saveDraft(tab.id, sql), {
-    wait: DRAFT_SAVE_MS,
-    onUnmount: (debouncer) => debouncer.flush(),
-  })
-
-  useEffect(() => {
-    const flush = () => saveDraft.flush()
-    document.addEventListener('visibilitychange', flush)
-    window.addEventListener('pagehide', flush)
-    return () => {
-      document.removeEventListener('visibilitychange', flush)
-      window.removeEventListener('pagehide', flush)
-    }
-  }, [saveDraft])
+  const saveDraft = useDraftSaver(tab)
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
@@ -173,7 +159,7 @@ export function RedisConsole({
     setText(next)
     setHighlight(0)
     setRecall(null)
-    saveDraft.maybeExecute(next)
+    saveDraft(next)
   }
 
   const append = (database: RedisDb, command: string, result: RedisCommandResult) =>
