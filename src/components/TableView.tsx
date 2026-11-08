@@ -11,7 +11,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
-import type { OrderBy } from '~/lib/types'
+import type { Cell, OrderBy } from '~/lib/types'
 import { deleteRows, insertRow, updateRow } from '~/server/fns'
 import { color, font } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -23,6 +23,7 @@ import { Input } from './ui/Input'
 import { Tabs } from './ui/Tabs'
 
 const PAGE_SIZE = 200
+const NO_SELECTION: ReadonlySet<number> = new Set()
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -117,9 +118,12 @@ export function TableView({ connectionId, database, table }: Props) {
   const [sort, setSort] = useState<OrderBy | undefined>()
   const [whereText, setWhereText] = useState('')
   const [where] = useDebouncedValue(whereText, { wait: 400 })
-  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [selection, setSelection] = useState<{
+    source: Cell[][] | undefined
+    rows: ReadonlySet<number>
+  }>({ source: undefined, rows: NO_SELECTION })
   const [adding, setAdding] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<Record<string, Cell>[] | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const whereRef = useRef<HTMLInputElement>(null)
 
@@ -153,11 +157,15 @@ export function TableView({ connectionId, database, table }: Props) {
       isKey: meta?.isPrimaryKey,
     }
   })
-  const data = rows.data?.result.rows ?? []
+  const resultRows = rows.data?.result.rows
+  const data = resultRows ?? []
+  const selected = selection.source === resultRows ? selection.rows : NO_SELECTION
+  const setSelected = (next: ReadonlySet<number>) =>
+    setSelection({ source: resultRows, rows: next })
   const total = rows.data?.total ?? 0
   const editable = schema.editBlockedReason === null
 
-  const keyOf = (row: unknown[]) =>
+  const keyOf = (row: Cell[]): Record<string, Cell> =>
     Object.fromEntries(
       schema.keyColumns.map((k) => [k, row[columns.findIndex((c) => c.name === k)] ?? null]),
     )
@@ -177,7 +185,7 @@ export function TableView({ connectionId, database, table }: Props) {
 
   const toggleSort = (column: string) => {
     setPage(0)
-    setSelected(new Set())
+    setSelected(NO_SELECTION)
     setSort((s) =>
       s?.column !== column
         ? { column, direction: 'asc' }
@@ -203,7 +211,7 @@ export function TableView({ connectionId, database, table }: Props) {
             onChange={(e) => {
               setWhereText(e.target.value)
               setPage(0)
-              setSelected(new Set())
+              setSelected(NO_SELECTION)
             }}
           />
         </div>
@@ -219,7 +227,7 @@ export function TableView({ connectionId, database, table }: Props) {
           disabled={page === 0}
           onClick={() => {
             setPage(page - 1)
-            setSelected(new Set())
+            setSelected(NO_SELECTION)
           }}
         >
           Prev
@@ -228,7 +236,7 @@ export function TableView({ connectionId, database, table }: Props) {
           disabled={to >= total}
           onClick={() => {
             setPage(page + 1)
-            setSelected(new Set())
+            setSelected(NO_SELECTION)
           }}
         >
           Next
@@ -239,7 +247,7 @@ export function TableView({ connectionId, database, table }: Props) {
         <Button
           variant="danger"
           disabled={!editable || selected.size === 0}
-          onClick={() => setConfirmDelete(true)}
+          onClick={() => setPendingDelete([...selected].map((i) => keyOf(data[i] ?? [])))}
         >
           <Trash /> Delete{selected.size > 0 ? ` (${selected.size})` : ''}
         </Button>
@@ -321,24 +329,21 @@ export function TableView({ connectionId, database, table }: Props) {
           }}
         />
       ) : null}
-      {confirmDelete ? (
+      {pendingDelete ? (
         <ConfirmDialog
           title="Delete rows"
-          message={`Delete ${selected.size} selected row${selected.size === 1 ? '' : 's'} from ${database}.${table}? This cannot be undone.`}
+          message={`Delete ${pendingDelete.length} selected row${pendingDelete.length === 1 ? '' : 's'} from ${database}.${table}? This cannot be undone.`}
           confirmLabel="Delete rows"
           busy={remove.isPending}
-          onCancel={() => setConfirmDelete(false)}
+          onCancel={() => setPendingDelete(null)}
           onConfirm={async () => {
             setActionError(null)
             try {
-              await remove.mutateAsync({
-                data: { ...params, keys: [...selected].map((i) => keyOf(data[i] ?? [])) },
-              })
-              setSelected(new Set())
+              await remove.mutateAsync({ data: { ...params, keys: pendingDelete } })
             } catch (error) {
               setActionError(errorMessage(error))
             }
-            setConfirmDelete(false)
+            setPendingDelete(null)
           }}
         />
       ) : null}
