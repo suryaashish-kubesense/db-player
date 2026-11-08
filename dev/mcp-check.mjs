@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { chromium } from 'playwright'
@@ -11,8 +12,8 @@ import { rolldown } from 'vite/rolldown'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3701'
 const appDb = process.env.DB_PLAYER_DATA ?? '/tmp/dbp-scratch/mcp.sqlite'
-const root = new URL('..', import.meta.url).pathname
-const shots = new URL('./screenshots/', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
+const shots = fileURLToPath(new URL('./screenshots/', import.meta.url))
 mkdirSync(shots, { recursive: true })
 
 const mysql = (sql) =>
