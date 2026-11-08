@@ -109,9 +109,23 @@ export const mcpTokenQuery = () =>
     retry: false,
   })
 
+/**
+ * Every Redis query of a connection starts with `all(connectionId)`, so one prefix invalidates or
+ * removes them. `keys` and `value` also take a db, and a pattern or key, to narrow the prefix.
+ */
+export const redisQueryKey = {
+  all: (connectionId: string) => ['redis', connectionId] as const,
+  databases: (connectionId: string) => ['redis', connectionId, 'databases'] as const,
+  commandNames: (connectionId: string) => ['redis', connectionId, 'commandNames'] as const,
+  keys: (connectionId: string, ...narrow: [] | [RedisDb] | [RedisDb, string]) =>
+    ['redis', connectionId, 'keys', ...narrow] as const,
+  value: (connectionId: string, ...narrow: [] | [RedisDb] | [RedisDb, string]) =>
+    ['redis', connectionId, 'value', ...narrow] as const,
+}
+
 export const redisDatabasesQuery = (connectionId: string) =>
   queryOptions({
-    queryKey: ['redisDatabases', connectionId],
+    queryKey: redisQueryKey.databases(connectionId),
     queryFn: () => getRedisDatabases({ data: { connectionId } }),
     retry: false,
     ...TAB_DATA,
@@ -130,7 +144,7 @@ export async function prefetchCatalog(qc: QueryClient, connectionId: string): Pr
 
 export const redisKeysQuery = (connectionId: string, database: RedisDb, pattern: string) =>
   infiniteQueryOptions({
-    queryKey: ['redisKeys', connectionId, database, pattern],
+    queryKey: redisQueryKey.keys(connectionId, database, pattern),
     queryFn: ({ pageParam }) =>
       getRedisKeys({ data: { connectionId, database, pattern, cursor: pageParam } }),
     initialPageParam: null as string | null,
@@ -141,7 +155,7 @@ export const redisKeysQuery = (connectionId: string, database: RedisDb, pattern:
 
 export const redisValueQuery = (connectionId: string, database: RedisDb, key: string) =>
   infiniteQueryOptions({
-    queryKey: ['redisValue', connectionId, database, key],
+    queryKey: redisQueryKey.value(connectionId, database, key),
     queryFn: ({ pageParam }) =>
       getRedisValue({ data: { connectionId, database, key, cursor: pageParam } }),
     initialPageParam: null as string | null,
@@ -152,7 +166,7 @@ export const redisValueQuery = (connectionId: string, database: RedisDb, key: st
 
 export const redisCommandNamesQuery = (connectionId: string) =>
   queryOptions({
-    queryKey: ['redisCommandNames', connectionId],
+    queryKey: redisQueryKey.commandNames(connectionId),
     queryFn: () => getRedisCommandNames({ data: { connectionId } }),
     staleTime: Infinity,
     retry: false,

@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import * as stylex from '@stylexjs/stylex'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
-import { redisDatabasesQuery, redisKeysQuery } from '~/lib/queries'
+import { redisDatabasesQuery, redisKeysQuery, redisQueryKey } from '~/lib/queries'
 import {
   formatTtl,
   redisDbLabel,
@@ -249,8 +249,8 @@ export function RedisKeysView({
   const [selected, setSelected] = useState<RedisKey | null>(null)
 
   const reload = () => {
-    void qc.resetQueries({ queryKey: ['redisKeys', connectionId, database] })
-    void qc.invalidateQueries({ queryKey: ['redisDatabases', connectionId] })
+    void qc.resetQueries({ queryKey: redisQueryKey.keys(connectionId, database) })
+    void qc.invalidateQueries({ queryKey: redisQueryKey.databases(connectionId) })
   }
 
   return (

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { errorMessage } from '~/lib/format'
-import { redisDatabasesQuery } from '~/lib/queries'
+import { redisDatabasesQuery, redisQueryKey } from '~/lib/queries'
 import { parseRedisDb, redisDbLabel, type RedisDb } from '~/lib/redis'
 import type { ConnectionSummary } from '~/lib/types'
 import { useWorkspaceActions } from '~/lib/workspace'
@@ -50,8 +50,8 @@ export function RedisExplorer({
       title={connection.name}
       reloadLabel="Reload databases"
       onReload={() => {
-        void qc.invalidateQueries({ queryKey: ['redisDatabases', connection.id] })
-        void qc.invalidateQueries({ queryKey: ['redisKeys', connection.id] })
+        void qc.invalidateQueries({ queryKey: redisQueryKey.databases(connection.id) })
+        void qc.invalidateQueries({ queryKey: redisQueryKey.keys(connection.id) })
       }}
       filterLabel="Filter databases"
       openLabel="Console"
