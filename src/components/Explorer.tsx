@@ -1,22 +1,23 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
+import { EXPLORER_DEFAULT, WIDTH_MAX, WIDTH_MIN, useLayout } from '~/lib/layout'
 import { databasesQuery, tablesQuery } from '~/lib/queries'
 import type { ConnectionSummary } from '~/lib/types'
-import { color, font, radius } from '../tokens.stylex'
+import { color, duration, ease, fontSize, media, radius, size, space } from '../tokens.stylex'
 import { Button } from './ui/Button'
-import { ChevronDown, ChevronRight, Database, Refresh, Table, Terminal } from './ui/icons'
+import { ChevronRight, Database, Refresh, Table, Terminal } from './ui/icons'
 import { Input } from './ui/Input'
+import { ResizeHandle } from './ui/ResizeHandle'
 import { Tooltip } from './ui/Tooltip'
-import { useQueryClient } from '@tanstack/react-query'
 
 const styles = stylex.create({
   explorer: {
-    width: 240,
+    position: 'relative',
     flexShrink: 0,
     display: 'flex',
     flexDirection: 'column',
@@ -26,66 +27,64 @@ const styles = stylex.create({
     borderRightStyle: 'solid',
     borderRightColor: color.border,
   },
+  width: (w: number) => ({ width: w }),
   header: {
     display: 'flex',
     alignItems: 'center',
-    gap: 6,
-    height: 40,
-    paddingInline: 12,
+    gap: space.s2,
+    height: size.bar,
+    paddingLeft: space.s3,
+    paddingRight: space.s2,
     flexShrink: 0,
   },
   title: {
     flex: 1,
     minWidth: 0,
+    fontSize: fontSize.sm,
     fontWeight: 600,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  filter: { paddingInline: 10, paddingBottom: 8, flexShrink: 0 },
-  sqlLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 28,
-    marginInline: 6,
-    paddingInline: 6,
-    borderRadius: radius.sm,
-    color: color.text,
-    textDecoration: 'none',
-    backgroundColor: { default: 'transparent', ':hover': color.hover },
-  },
-  active: { backgroundColor: color.active },
-  tree: { flex: 1, overflowY: 'auto', padding: 6 },
-  dbRow: {
+  filter: { paddingInline: space.s2, paddingBottom: space.s2, flexShrink: 0 },
+  nav: { paddingInline: space.s2, paddingBottom: space.s1, flexShrink: 0 },
+  row: {
     display: 'flex',
     alignItems: 'center',
     gap: 6,
     width: '100%',
-    height: 26,
+    height: size.row,
     paddingInline: 6,
     borderWidth: 0,
+    borderRadius: radius.md,
     color: color.text,
     textAlign: 'left',
-    borderRadius: radius.sm,
-    cursor: 'pointer',
-    backgroundColor: { default: 'transparent', ':hover': color.hover },
-  },
-  tableLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    height: 24,
-    paddingLeft: 26,
-    paddingRight: 6,
-    borderRadius: radius.sm,
-    color: color.muted,
     textDecoration: 'none',
-    fontFamily: font.mono,
-    fontSize: 12,
-    backgroundColor: { default: 'transparent', ':hover': color.hover },
+    fontSize: fontSize.sm,
+    fontWeight: 400,
+    cursor: 'pointer',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': { default: null, [media.hover]: color.hover },
+    },
+    outline: { default: 'none', ':focus-visible': `1px solid ${color.primary}` },
+    outlineOffset: -1,
   },
+  active: { backgroundColor: color.active },
+  tree: { flex: 1, overflowY: 'auto', paddingInline: space.s2, paddingBottom: space.s3 },
+  dbRow: { fontWeight: 500 },
+  tableRow: { paddingLeft: 26, color: color.muted },
   tableActive: { backgroundColor: color.active, color: color.text },
+  icon: { display: 'flex', color: color.muted },
+  chevron: {
+    display: 'flex',
+    color: color.muted,
+    transform: 'rotate(0deg)',
+    transitionProperty: 'transform',
+    transitionDuration: duration.popup,
+    transitionTimingFunction: ease.out,
+  },
+  chevronOpen: { transform: 'rotate(90deg)' },
   label: {
     flex: 1,
     minWidth: 0,
@@ -93,11 +92,11 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  view: { fontSize: 9, color: color.faint },
-  note: { paddingBlock: 4, paddingLeft: 26, fontSize: 11, color: color.faint },
+  view: { fontSize: 11, color: color.muted },
+  note: { paddingBlock: space.s1, paddingLeft: 26, fontSize: fontSize.xs, color: color.muted },
   error: {
-    padding: 10,
-    fontSize: 12,
+    padding: space.s3,
+    fontSize: fontSize.xs,
     color: color.danger,
     lineHeight: 1.45,
     wordBreak: 'break-word',
@@ -115,7 +114,7 @@ function Tables({
 }) {
   const params = useParams({ strict: false })
   const tables = useQuery(tablesQuery(connectionId, database))
-  if (tables.isPending) return <div {...stylex.props(styles.note)}>Loading...</div>
+  if (tables.isPending) return <div {...stylex.props(styles.note)}>Loading…</div>
   if (tables.isError) return <div {...stylex.props(styles.error)}>{errorMessage(tables.error)}</div>
   const needle = filter.toLowerCase()
   const visible = tables.data.filter((t) => t.name.toLowerCase().includes(needle))
@@ -127,7 +126,8 @@ function Tables({
       to="/c/$connectionId/$database/$table"
       params={{ connectionId, database, table: t.name }}
       {...stylex.props(
-        styles.tableLink,
+        styles.row,
+        styles.tableRow,
         params.database === database && params.table === t.name && styles.tableActive,
       )}
     >
@@ -141,6 +141,7 @@ function Tables({
 export function Explorer({ connection }: { connection: ConnectionSummary }) {
   const params = useParams({ strict: false })
   const qc = useQueryClient()
+  const { layout, update } = useLayout()
   const databases = useQuery(databasesQuery(connection.id))
   const [filterText, setFilterText] = useState('')
   const [filter] = useDebouncedValue(filterText, { wait: 250 })
@@ -157,7 +158,10 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
   )
 
   return (
-    <nav {...stylex.props(styles.explorer)} aria-label="Explorer">
+    <nav
+      {...stylex.props(styles.explorer, styles.width(layout.explorerWidth))}
+      aria-label="Explorer"
+    >
       <div {...stylex.props(styles.header)}>
         <span {...stylex.props(styles.title)}>{connection.name}</span>
         <Tooltip label="Reload databases and tables">
@@ -177,21 +181,27 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
       <div {...stylex.props(styles.filter)}>
         <Input
           inputRef={filterRef}
-          placeholder="Filter (Cmd+K)"
+          placeholder="Filter…"
+          aria-label="Filter databases and tables"
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
         />
       </div>
-      <Link
-        to="/c/$connectionId/sql"
-        params={{ connectionId: connection.id }}
-        {...stylex.props(styles.sqlLink)}
-        activeProps={stylex.props(styles.sqlLink, styles.active)}
-      >
-        <Terminal /> SQL editor
-      </Link>
+      <div {...stylex.props(styles.nav)}>
+        <Link
+          to="/c/$connectionId/sql"
+          params={{ connectionId: connection.id }}
+          {...stylex.props(styles.row)}
+          activeProps={stylex.props(styles.row, styles.active)}
+        >
+          <span {...stylex.props(styles.icon)}>
+            <Terminal />
+          </span>
+          <span {...stylex.props(styles.label)}>SQL editor</span>
+        </Link>
+      </div>
       <div {...stylex.props(styles.tree)}>
-        {databases.isPending ? <div {...stylex.props(styles.note)}>Connecting...</div> : null}
+        {databases.isPending ? <div {...stylex.props(styles.note)}>Connecting…</div> : null}
         {databases.isError ? (
           <div {...stylex.props(styles.error)}>{errorMessage(databases.error)}</div>
         ) : null}
@@ -199,11 +209,16 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
           <div key={db}>
             <button
               type="button"
-              {...stylex.props(styles.dbRow)}
+              aria-expanded={isOpen(db)}
+              {...stylex.props(styles.row, styles.dbRow)}
               onClick={() => setToggled({ ...toggled, [db]: !isOpen(db) })}
             >
-              {isOpen(db) ? <ChevronDown /> : <ChevronRight />}
-              <Database />
+              <span {...stylex.props(styles.chevron, isOpen(db) && styles.chevronOpen)}>
+                <ChevronRight />
+              </span>
+              <span {...stylex.props(styles.icon)}>
+                <Database />
+              </span>
               <span {...stylex.props(styles.label)}>{db}</span>
             </button>
             {isOpen(db) ? (
@@ -212,6 +227,14 @@ export function Explorer({ connection }: { connection: ConnectionSummary }) {
           </div>
         ))}
       </div>
+      <ResizeHandle
+        label="Resize explorer"
+        value={layout.explorerWidth}
+        min={WIDTH_MIN}
+        max={WIDTH_MAX}
+        defaultValue={EXPLORER_DEFAULT}
+        onChange={(w, commit) => update({ explorerWidth: w }, commit)}
+      />
     </nav>
   )
 }
