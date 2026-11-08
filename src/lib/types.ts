@@ -72,9 +72,11 @@ export type TableSchema = {
   editBlockedReason: string | null
 }
 
+export type Cell = string | number | boolean | null | Cell[] | { [key: string]: Cell }
+
 export type QueryResult = {
   columns: { name: string; type: string }[]
-  rows: unknown[][]
+  rows: Cell[][]
   rowCount: number
   elapsedMs: number
   truncated: boolean

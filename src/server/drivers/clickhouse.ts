@@ -1,12 +1,27 @@
 import { createClient, type ClickHouseClient } from '@clickhouse/client'
-import type { Column, Connection, QueryResult, RowValues, TableInfo, TableSchema } from '~/lib/types'
+import type {
+  Cell,
+  Column,
+  Connection,
+  QueryResult,
+  RowValues,
+  TableInfo,
+  TableSchema,
+} from '~/lib/types'
 import { fingerprint } from './shared'
 import type { Driver, TableRef } from './types'
 
 const clients = new Map<string, { key: string; client: ClickHouseClient }>()
 
 function getClient(conn: Connection): ClickHouseClient {
-  const key = fingerprint([conn.host, conn.port, conn.user, conn.password, conn.database, conn.secure])
+  const key = fingerprint([
+    conn.host,
+    conn.port,
+    conn.user,
+    conn.password,
+    conn.database,
+    conn.secure,
+  ])
   const cached = clients.get(conn.id)
   if (cached?.key === key) return cached.client
   void cached?.client.close().catch(() => {})
@@ -26,7 +41,7 @@ const qualified = (ref: TableRef) => `${quote(ref.database)}.${quote(ref.table)}
 
 type Param = string | number | boolean
 type Meta = { name: string; type: string }
-type JsonCompact = { meta: Meta[]; data: unknown[][] }
+type JsonCompact = { meta: Meta[]; data: Cell[][] }
 
 const RETURNS_ROWS = /^\s*(select|with|show|describe|desc|explain|exists|values)\b/i
 
@@ -46,9 +61,17 @@ async function fetchRows(
   return body
 }
 
+type Scalar = string | number | null
+
 async function objects(client: ClickHouseClient, query: string, params?: Record<string, Param>) {
   const { meta, data } = await fetchRows(client, query, params)
-  return data.map((row) => Object.fromEntries(row.map((v, i) => [meta[i]?.name ?? String(i), v])))
+  return data.map(
+    (row) =>
+      Object.fromEntries(row.map((v, i) => [meta[i]?.name ?? String(i), v])) as Record<
+        string,
+        Scalar
+      >,
+  )
 }
 
 /** Parameter types cannot carry LowCardinality. */
@@ -102,7 +125,7 @@ export const clickhouseDriver: Driver = {
       'SELECT name, engine FROM system.tables WHERE database = {db:String} ORDER BY name',
       { db: database },
     )
-    return rows.map((r) => ({ name: String(r.name), isView: /View$/.test(String(r.engine)) }))
+    return rows.map((r) => ({ name: String(r.name), isView: String(r.engine).endsWith('View') }))
   },
 
   async describeTable(conn, ref): Promise<TableSchema> {
@@ -114,10 +137,14 @@ export const clickhouseDriver: Driver = {
            FROM system.columns WHERE database = {db:String} AND table = {t:String} ORDER BY position`,
         { db: ref.database, t: ref.table },
       ),
-      objects(client, 'SELECT engine FROM system.tables WHERE database = {db:String} AND name = {t:String}', {
-        db: ref.database,
-        t: ref.table,
-      }),
+      objects(
+        client,
+        'SELECT engine FROM system.tables WHERE database = {db:String} AND name = {t:String}',
+        {
+          db: ref.database,
+          t: ref.table,
+        },
+      ),
     ])
     const columns: Column[] = cols.map((r) => ({
       name: String(r.name),

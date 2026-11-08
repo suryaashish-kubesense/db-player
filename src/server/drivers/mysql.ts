@@ -1,13 +1,32 @@
-import mysql, { type Pool, type PoolConnection, type FieldPacket, type ResultSetHeader } from 'mysql2/promise'
-import { Types } from 'mysql2'
-import type { Column, Connection, QueryResult, RowValues, TableInfo, TableSchema } from '~/lib/types'
+import mysql, {
+  type Pool,
+  type PoolConnection,
+  type FieldPacket,
+  type ResultSetHeader,
+} from 'mysql2/promise'
+import mysqlCore from 'mysql2'
+import type {
+  Column,
+  Connection,
+  QueryResult,
+  RowValues,
+  TableInfo,
+  TableSchema,
+} from '~/lib/types'
 import { fingerprint, normalizeCell } from './shared'
 import type { Driver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
 
 function getPool(conn: Connection): Pool {
-  const key = fingerprint([conn.host, conn.port, conn.user, conn.password, conn.database, conn.secure])
+  const key = fingerprint([
+    conn.host,
+    conn.port,
+    conn.user,
+    conn.password,
+    conn.database,
+    conn.secure,
+  ])
   const cached = pools.get(conn.id)
   if (cached?.key === key) return cached.pool
   void cached?.pool.end().catch(() => {})
@@ -32,7 +51,10 @@ const quote = (name: string) => `\`${name.replaceAll('`', '``')}\``
 const qualified = (ref: TableRef) => `${quote(ref.database)}.${quote(ref.table)}`
 
 const typeNames = new Map<number, string>(
-  Object.entries(Types as unknown as Record<string, number>).map(([name, id]) => [id, name]),
+  Object.entries(mysqlCore.Types as unknown as Record<string, number>).map(([name, id]) => [
+    id,
+    name,
+  ]),
 )
 
 function fieldType(field: FieldPacket): string {
@@ -65,7 +87,12 @@ async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T
   }
 }
 
-async function run(pool: Pool, sql: string, params: unknown[] | undefined, limit: number): Promise<QueryResult> {
+async function run(
+  pool: Pool,
+  sql: string,
+  params: unknown[] | undefined,
+  limit: number,
+): Promise<QueryResult> {
   const started = performance.now()
   const [data, fields] = await pool.query({ sql, values: params, rowsAsArray: true })
   const elapsedMs = Math.round(performance.now() - started)
@@ -91,9 +118,13 @@ async function run(pool: Pool, sql: string, params: unknown[] | undefined, limit
   }
 }
 
-async function rowsOf(pool: Pool, sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
+async function rowsOf(
+  pool: Pool,
+  sql: string,
+  params: unknown[],
+): Promise<Record<string, string | number | null>[]> {
   const [rows] = await pool.query({ sql, values: params })
-  return rows as Record<string, unknown>[]
+  return rows as Record<string, string | number | null>[]
 }
 
 export const mysqlDriver: Driver = {
@@ -103,7 +134,11 @@ export const mysqlDriver: Driver = {
   },
 
   async listDatabases(conn) {
-    const rows = await rowsOf(getPool(conn), 'SELECT schema_name AS name FROM information_schema.schemata ORDER BY schema_name', [])
+    const rows = await rowsOf(
+      getPool(conn),
+      'SELECT schema_name AS name FROM information_schema.schemata ORDER BY schema_name',
+      [],
+    )
     return rows.map((r) => String(r.name))
   },
 
@@ -186,7 +221,10 @@ export const mysqlDriver: Driver = {
       cols.length === 0
         ? `INSERT INTO ${qualified(ref)} () VALUES ()`
         : `INSERT INTO ${qualified(ref)} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
-    await getPool(conn).query(sql, cols.map((c) => values[c]))
+    await getPool(conn).query(
+      sql,
+      cols.map((c) => values[c]),
+    )
   },
 
   async deleteRows(conn, ref, keys) {

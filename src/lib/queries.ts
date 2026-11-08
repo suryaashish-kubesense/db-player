@@ -9,7 +9,8 @@ import {
 } from '~/server/fns'
 import type { OrderBy } from './types'
 
-export const foldersQuery = () => queryOptions({ queryKey: ['folders'], queryFn: () => getFolders() })
+export const foldersQuery = () =>
+  queryOptions({ queryKey: ['folders'], queryFn: () => getFolders() })
 
 export const connectionsQuery = () =>
   queryOptions({ queryKey: ['connections'], queryFn: () => getConnections() })

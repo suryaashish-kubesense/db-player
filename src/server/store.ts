@@ -102,7 +102,9 @@ export function createFolder(input: FolderInput): Folder {
 }
 
 export function updateFolder(id: string, input: FolderInput): void {
-  open().prepare('UPDATE folders SET name = ?, color = ? WHERE id = ?').run(input.name, input.color, id)
+  open()
+    .prepare('UPDATE folders SET name = ?, color = ? WHERE id = ?')
+    .run(input.name, input.color, id)
 }
 
 export function deleteFolder(id: string): void {

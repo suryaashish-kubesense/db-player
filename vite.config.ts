@@ -25,7 +25,11 @@ export default defineConfig({
         'error',
         {
           paths: [
-            { name: 'react', importNames: ['useMemo', 'useCallback', 'memo'], message: 'React Compiler memoizes; do not memoize by hand.' },
+            {
+              name: 'react',
+              importNames: ['useMemo', 'useCallback', 'memo'],
+              message: 'React Compiler memoizes; do not memoize by hand.',
+            },
           ],
         },
       ],

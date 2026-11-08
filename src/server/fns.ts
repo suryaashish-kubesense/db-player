@@ -24,15 +24,15 @@ async function disposeEverywhere(connectionId: string) {
 export const getFolders = createServerFn({ method: 'GET' }).handler(() => store.listFolders())
 
 export const createFolder = createServerFn({ method: 'POST' })
-  .inputValidator(folderInputSchema)
+  .validator(folderInputSchema)
   .handler(({ data }) => store.createFolder(data))
 
 export const updateFolder = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ id: z.string(), input: folderInputSchema }))
+  .validator(z.object({ id: z.string(), input: folderInputSchema }))
   .handler(({ data }) => store.updateFolder(data.id, data.input))
 
 export const deleteFolder = createServerFn({ method: 'POST' })
-  .inputValidator(id)
+  .validator(id)
   .handler(({ data }) => store.deleteFolder(data.id))
 
 export const getConnections = createServerFn({ method: 'GET' }).handler(() =>
@@ -40,11 +40,11 @@ export const getConnections = createServerFn({ method: 'GET' }).handler(() =>
 )
 
 export const createConnection = createServerFn({ method: 'POST' })
-  .inputValidator(connectionInputSchema)
+  .validator(connectionInputSchema)
   .handler(({ data }) => store.toSummary(store.createConnection(data)))
 
 export const updateConnection = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ id: z.string(), input: connectionInputSchema }))
+  .validator(z.object({ id: z.string(), input: connectionInputSchema }))
   .handler(async ({ data }) => {
     const summary = store.toSummary(store.updateConnection(data.id, data.input))
     await disposeEverywhere(data.id)
@@ -52,18 +52,18 @@ export const updateConnection = createServerFn({ method: 'POST' })
   })
 
 export const moveConnection = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ id: z.string(), folderId: z.string().nullable() }))
+  .validator(z.object({ id: z.string(), folderId: z.string().nullable() }))
   .handler(({ data }) => store.moveConnection(data.id, data.folderId))
 
 export const deleteConnection = createServerFn({ method: 'POST' })
-  .inputValidator(id)
+  .validator(id)
   .handler(async ({ data }) => {
     store.deleteConnection(data.id)
     await disposeEverywhere(data.id)
   })
 
 export const testConnection = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ id: z.string().nullable(), input: connectionInputSchema }))
+  .validator(z.object({ id: z.string().nullable(), input: connectionInputSchema }))
   .handler(async ({ data }) => {
     const stored = data.id ? store.getConnection(data.id) : null
     const conn: Connection = {
@@ -79,28 +79,28 @@ export const testConnection = createServerFn({ method: 'POST' })
   })
 
 export const getDatabases = createServerFn({ method: 'GET' })
-  .inputValidator(z.object({ connectionId: z.string() }))
+  .validator(z.object({ connectionId: z.string() }))
   .handler(({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     return driver.listDatabases(conn)
   })
 
 export const getTables = createServerFn({ method: 'GET' })
-  .inputValidator(z.object({ connectionId: z.string(), database: z.string() }))
+  .validator(z.object({ connectionId: z.string(), database: z.string() }))
   .handler(({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     return driver.listTables(conn, data.database)
   })
 
 export const getTableSchema = createServerFn({ method: 'GET' })
-  .inputValidator(tableRef)
+  .validator(tableRef)
   .handler(({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     return driver.describeTable(conn, data)
   })
 
 export const getRows = createServerFn({ method: 'GET' })
-  .inputValidator(
+  .validator(
     tableRef.extend({
       limit: z.number().int().min(1).max(1000),
       offset: z.number().int().min(0),
@@ -122,29 +122,33 @@ async function writableTable(connectionId: string, database: string, table: stri
 }
 
 export const updateRow = createServerFn({ method: 'POST' })
-  .inputValidator(tableRef.extend({ key: rowValues, changes: rowValues }))
+  .validator(tableRef.extend({ key: rowValues, changes: rowValues }))
   .handler(async ({ data }) => {
-    const { conn, driver, schema } = await writableTable(data.connectionId, data.database, data.table)
+    const { conn, driver, schema } = await writableTable(
+      data.connectionId,
+      data.database,
+      data.table,
+    )
     if (!schema.keyColumns.every((k) => k in data.key)) throw new Error('Row key is incomplete.')
     await driver.updateRow(conn, data, data.key, data.changes)
   })
 
 export const insertRow = createServerFn({ method: 'POST' })
-  .inputValidator(tableRef.extend({ values: rowValues }))
+  .validator(tableRef.extend({ values: rowValues }))
   .handler(({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     return driver.insertRow(conn, data, data.values)
   })
 
 export const deleteRows = createServerFn({ method: 'POST' })
-  .inputValidator(tableRef.extend({ keys: z.array(rowValues).min(1) }))
+  .validator(tableRef.extend({ keys: z.array(rowValues).min(1) }))
   .handler(async ({ data }) => {
     const { conn, driver } = await writableTable(data.connectionId, data.database, data.table)
     await driver.deleteRows(conn, data, data.keys)
   })
 
 export const runQuery = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ connectionId: z.string(), sql: z.string().min(1) }))
+  .validator(z.object({ connectionId: z.string(), sql: z.string().min(1) }))
   .handler(async ({ data }) => {
     const { conn, driver } = driverFor(data.connectionId)
     try {
