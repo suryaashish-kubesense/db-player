@@ -30,6 +30,7 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: color.border,
     overflowWrap: 'anywhere',
+    whiteSpace: 'pre-wrap',
     userSelect: 'all',
   },
   actions: { display: 'flex', gap: space.s2 },
@@ -105,7 +106,9 @@ export function McpSettings() {
       <div {...stylex.props(styles.row)}>
         <span {...stylex.props(styles.label)}>Add to Claude Code</span>
         <code data-testid="mcp-command" {...stylex.props(styles.value)}>
-          {token ? command(revealed ? token : MASK) : 'Loading…'}
+          {token
+            ? command(revealed ? token : MASK).replace(' --header', ' \\\n  --header')
+            : 'Loading…'}
         </code>
         <div {...stylex.props(styles.actions)}>
           {token ? (
