@@ -405,7 +405,7 @@ try {
   check('a missing key replies (nil)', true)
   await input.fill('SELECT 1')
   await input.press('Enter')
-  await out.getByText(/SELECT would leak/).waitFor()
+  await out.getByText(/SELECT is not on the read-only list/).waitFor()
   check('SELECT is refused with the reason', true)
   await input.fill('HGETALL str:plain')
   await input.press('Enter')
@@ -413,16 +413,30 @@ try {
   check('a Redis error reply is shown', true)
   await input.press('ArrowUp')
   check('ArrowUp recalls the last command', (await input.inputValue()) === 'HGETALL str:plain')
-  await input.fill('SET console:probe 1')
+  check(
+    'the console says it is read-only',
+    (await page.getByText('Read-only. One command at a time.').count()) === 1,
+  )
+  for (const write of ['SET console:probe 1', 'DEL str:plain', 'FLUSHALL', 'KEYS bulk:0000*']) {
+    await input.fill(write)
+    await input.press('Enter')
+    await out
+      .getByText(new RegExp(`\\(error\\) ${write.split(' ')[0]} is not on the read-only list`))
+      .waitFor()
+    check(`the console refuses ${write.split(' ')[0]} with the read-only message`, true)
+  }
+  await input.fill('GET console:probe')
   await input.press('Enter')
-  await out.getByText('"OK"').waitFor()
-  await input.fill('DEL console:probe')
+  await out.getByText('(nil)').nth(1).waitFor()
+  check('nothing was written by the refused commands', true)
+  await input.fill('GET str:plain')
   await input.press('Enter')
-  await out.getByText('(integer) 1').waitFor()
-  check('the console can write like the SQL tab', true)
-  await input.fill('KEYS bulk:0000*')
+  await out.getByText('"hello redis"').waitFor()
+  check('the refused DEL left str:plain alone', true)
+  await input.fill('HGETALL hash:big')
   await input.press('Enter')
-  await out.getByText(/bulk:00009/).waitFor()
+  await out.getByText(/HGETALL would return 5,000 items and the limit is 1,000/).waitFor()
+  check('the console refuses a read over the size limit', true)
   await input.fill('')
   await page.waitForTimeout(700)
   await page.reload({ waitUntil: 'networkidle' })
@@ -448,6 +462,24 @@ try {
     (await page.getByRole('textbox', { name: 'Redis command' }).inputValue()) === 'HLEN hash:big',
   )
 
+  // the key browser pages by itself and is not held to the console's limit
+  await page.getByRole('tab', { name: /db0/ }).click()
+  await openKey('hash:big')
+  await status.getByText(/of 5,000 items loaded/).waitFor()
+  check(
+    'the key browser still opens the 5,000-field hash the console refuses',
+    (await status.getByText(/\d+ of 5,000 items loaded/).innerText()).startsWith('200 of'),
+  )
+  await status.getByRole('button', { name: 'Load more' }).click()
+  check(
+    'and still pages it',
+    !(
+      await until(
+        () => status.getByText(/of 5,000 items loaded/).innerText(),
+        (t) => !t.startsWith('200 of'),
+      )
+    ).startsWith('200 of'),
+  )
   // SQL connections are unaffected by Redis
   await page
     .getByRole('tab', { name: /db1/ })
