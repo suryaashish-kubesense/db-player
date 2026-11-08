@@ -22,6 +22,16 @@ const ch = (sql) =>
     encoding: 'utf8',
   }).trim()
 
+async function settled(read, expected, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs
+  let value = read()
+  while (value !== expected && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200))
+    value = read()
+  }
+  return value
+}
+
 const appDb =
   process.env.DB_PLAYER_DATA ?? new URL('../data/db-player.sqlite', import.meta.url).pathname
 if (existsSync(appDb)) {
@@ -236,6 +246,17 @@ try {
   await page.waitForTimeout(600)
   check('sort by header', (await cell(0, 1).innerText()).startsWith('Ada'))
 
+  await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).click()
+  mysql("INSERT INTO shop.customers (name) VALUES ('AAA stale')")
+  await page.getByRole('button', { name: 'Refresh rows' }).click()
+  await page.getByText('AAA stale', { exact: true }).waitFor()
+  check(
+    'row selection cleared after rows refresh',
+    (await page.getByRole('button', { name: /^Delete/ }).isDisabled()) &&
+      !(await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).isChecked()),
+  )
+  mysql("DELETE FROM shop.customers WHERE name='AAA stale'")
+
   await page.getByRole('tab', { name: 'Structure' }).click()
   check(
     'structure tab lists columns',
@@ -283,6 +304,18 @@ try {
   await runSql('SELECT * FROM shop.customers')
   await page.getByText(/truncated at 1000/).waitFor()
   check('row cap 1000 truncation flag', true)
+  await runSql('SELECT 1 AS a UNION SELECT 2')
+  await page.getByText(/2 rows ·/).waitFor()
+  const capStarted = Date.now()
+  await runSql(
+    'SELECT a.column_name FROM information_schema.columns a, information_schema.columns b',
+  )
+  await page.getByText(/truncated at 1000/).waitFor({ timeout: 15000 })
+  const capMs = Date.now() - capStarted
+  check('huge mysql result stops at the cap without buffering', capMs < 5000, `${capMs} ms`)
+  await runSql('SELECT 1 AS a UNION SELECT 2 UNION SELECT 3')
+  await page.getByText(/3 rows ·/).waitFor()
+  check('mysql pool still serves queries after a capped result', true)
   await shot('08-mysql-sql')
 
   // ---------- ClickHouse ----------
@@ -299,18 +332,12 @@ try {
   await shot('09-clickhouse-table')
 
   await editCell(1, 2, 'renamed', 'user')
-  await page.waitForTimeout(800)
-  check(
-    'clickhouse inline edit persisted (ALTER UPDATE)',
-    ch('SELECT user FROM shop.events WHERE id=2') === 'renamed',
-  )
+  const renamed = await settled(() => ch('SELECT user FROM shop.events WHERE id=2'), 'renamed')
+  check('clickhouse inline edit persisted (ALTER UPDATE)', renamed === 'renamed', renamed)
 
   await editCell(2, 4, '', 'amount')
-  await page.waitForTimeout(800)
-  check(
-    'clickhouse nullable set NULL',
-    ch('SELECT isNull(amount) FROM shop.events WHERE id=3') === '1',
-  )
+  const isNull = await settled(() => ch('SELECT isNull(amount) FROM shop.events WHERE id=3'), '1')
+  check('clickhouse nullable set NULL', isNull === '1', isNull)
 
   await page.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('dialog').getByRole('textbox', { name: 'id', exact: true }).fill('99999')
