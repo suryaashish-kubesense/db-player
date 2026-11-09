@@ -17,6 +17,7 @@ import {
   getSqlSchema,
   getTableSchema,
   getTables,
+  getUpdateStatus,
   getWorkspace,
 } from '~/server/fns'
 import type { RedisDb } from './redis'
@@ -169,5 +170,14 @@ export const redisCommandNamesQuery = (connectionId: string) =>
     queryKey: redisQueryKey.commandNames(connectionId),
     queryFn: () => getRedisCommandNames({ data: { connectionId } }),
     staleTime: Infinity,
+    retry: false,
+  })
+
+/** The server caches the registry lookup for hours, so a long staleTime costs nothing. */
+export const updateStatusQuery = () =>
+  queryOptions({
+    queryKey: ['update-status'],
+    queryFn: () => getUpdateStatus(),
+    staleTime: 30 * 60_000,
     retry: false,
   })
