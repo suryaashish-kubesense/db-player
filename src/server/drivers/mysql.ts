@@ -215,7 +215,7 @@ export const mysqlDriver: SqlDriver = {
     const rows = await rowsOf(
       pool,
       `SELECT column_name AS name, column_type AS type, is_nullable AS nullable,
-              column_key AS col_key, column_default AS dflt, extra
+              column_key AS col_key, column_default AS dflt, extra AS extra
          FROM information_schema.columns
         WHERE table_schema = ? AND table_name = ?
         ORDER BY ordinal_position`,
