@@ -11,6 +11,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
+import { useDraftSaver } from '~/lib/useDraftSaver'
 import {
   NO_PINNED,
   changeDraft,
@@ -25,7 +26,7 @@ import {
   type Pinned,
   type SavedCopy,
 } from '~/lib/pinnedCopies'
-import type { Cell, CellRecord, DuplicateOutcome, OrderBy } from '~/lib/types'
+import type { Cell, CellRecord, DuplicateOutcome, OrderBy, TabId } from '~/lib/types'
 import { deleteRows, duplicateRows, insertRow, updateRow } from '~/server/fns'
 import { color, duration, ease, fontSize, size, space } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -135,15 +136,24 @@ const styles = stylex.create({
   keyCell: { color: color.muted },
 })
 
-type Props = { connectionId: string; database: string; table: string }
+type Props = {
+  tabId: TabId
+  /** The tab's stored row filter. It changes when something else, such as a foreign key link, sets it. */
+  savedWhere: string
+  connectionId: string
+  database: string
+  table: string
+}
 
-export function TableView({ connectionId, database, table }: Props) {
+export function TableView({ tabId, savedWhere, connectionId, database, table }: Props) {
   const qc = useQueryClient()
   const { data: schema } = useSuspenseQuery(schemaQuery(connectionId, database, table))
   const [tab, setTab] = useState<'data' | 'structure'>('data')
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState<OrderBy | undefined>()
-  const [whereText, setWhereText] = useState('')
+  const [whereText, setWhereText] = useState(savedWhere)
+  const [seenWhere, setSeenWhere] = useState(savedWhere)
+  const saveWhere = useDraftSaver({ id: tabId })
   const [where] = useDebouncedValue(whereText, { wait: 400 })
   const [selection, setSelection] = useState(NO_SELECTION)
   const [pinned, setPinned] = useState<Pinned>(NO_PINNED)
@@ -172,6 +182,16 @@ export function TableView({ connectionId, database, table }: Props) {
   const resetView = () => {
     setSelection(NO_SELECTION)
     setPinned(NO_PINNED)
+  }
+
+  /** The stored filter moved on its own, and a save of the user's typing is not that. */
+  if (savedWhere !== seenWhere) {
+    setSeenWhere(savedWhere)
+    if (savedWhere !== whereText) {
+      setWhereText(savedWhere)
+      setPage(0)
+      resetView()
+    }
   }
 
   const update = useMutation({ mutationFn: updateRow, onSuccess: refreshRows })
@@ -355,6 +375,7 @@ export function TableView({ connectionId, database, table }: Props) {
             value={whereText}
             onChange={(e) => {
               setWhereText(e.target.value)
+              saveWhere(e.target.value)
               setPage(0)
               resetView()
             }}

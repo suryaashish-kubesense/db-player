@@ -277,7 +277,7 @@ export const openTab = createServerFn({ method: 'POST' })
     }),
   )
   .handler(({ data }) =>
-    store.openTab(data.target, { sql: data.sql ?? '', after: data.after ?? null }),
+    store.openTab(data.target, { sql: data.sql ?? null, after: data.after ?? null }),
   )
 
 export const closeTabs = createServerFn({ method: 'POST' })

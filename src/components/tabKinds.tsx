@@ -37,6 +37,8 @@ export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
     duplicable: false,
     render: (tab) => (
       <TableView
+        tabId={tab.id}
+        savedWhere={tab.sql}
         connectionId={tab.target.connectionId}
         database={tab.target.database}
         table={tab.target.table}

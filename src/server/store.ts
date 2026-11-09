@@ -336,15 +336,20 @@ function sameTab(a: TabTarget, b: NewTabTarget): boolean {
 /**
  * Table and Redis key-browser tabs are identified by what they show, so opening one twice focuses
  * it. SQL tabs, which are also the Redis console, are always new.
+ *
+ * `sql` is a SQL tab's draft or a table tab's row filter. A table tab that is already open keeps
+ * its filter unless `sql` is given, and then takes it. `null` leaves a tab's text alone.
  */
 export function openTab(
   target: NewTabTarget,
-  opts: { sql: string; after: TabId | null },
+  opts: { sql: string | null; after: TabId | null },
 ): { workspace: Workspace; tabId: TabId } {
   return inTransaction(() => {
     const tabs = listTabs()
     const existing = tabs.find((t) => sameTab(t.target, target))
     if (existing) {
+      if (opts.sql !== null && existing.target.kind === 'table')
+        open().prepare('UPDATE tabs SET sql = ? WHERE id = ?').run(opts.sql, existing.id)
       writeActive(existing.id)
       return { workspace: getWorkspace(), tabId: existing.id }
     }
@@ -377,7 +382,7 @@ export function openTab(
         target.kind === 'redis-keys' ? formatRedisDb(target.database) : target.database,
         target.kind === 'table' ? target.table : null,
         serial,
-        target.kind === 'sql' ? opts.sql : '',
+        target.kind === 'redis-keys' ? '' : (opts.sql ?? ''),
         ids.indexOf(id),
       )
     writeOrder(ids)
@@ -432,7 +437,7 @@ export function setActiveTab(id: TabId): void {
 }
 
 export function updateTabDraft(id: TabId, sql: string): void {
-  open().prepare("UPDATE tabs SET sql = ? WHERE id = ? AND kind = 'sql'").run(sql, id)
+  open().prepare("UPDATE tabs SET sql = ? WHERE id = ? AND kind IN ('sql', 'table')").run(sql, id)
 }
 
 export function setTabDatabase(id: TabId, database: string | null): void {
