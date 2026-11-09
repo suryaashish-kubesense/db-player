@@ -17,7 +17,8 @@ const styles = stylex.create({
     display: 'flex',
     alignItems: 'center',
     gap: space.s2,
-    marginInlineStart: 'auto',
+    flex: 1,
+    justifyContent: 'flex-end',
     minWidth: 0,
   },
   pill: {

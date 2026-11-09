@@ -22,7 +22,7 @@ const styles = stylex.create({
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
-  brand: { fontSize: fontSize.sm, fontWeight: 600, letterSpacing: 0.1 },
+  brand: { fontSize: fontSize.sm, fontWeight: 600, letterSpacing: 0.1, whiteSpace: 'nowrap' },
 })
 
 export function TopBar() {
