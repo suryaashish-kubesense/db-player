@@ -5,6 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ONLY="${1:-all}"
+case "$ONLY" in
+  all | mysql | clickhouse | redis) ;;
+  *)
+    echo "usage: bash dev/db-up.sh [all|mysql|clickhouse|redis]" >&2
+    exit 2
+    ;;
+esac
 
 if [ "$ONLY" = all ] || [ "$ONLY" = mysql ]; then
   docker rm -f dbp-mysql >/dev/null 2>&1 || true
