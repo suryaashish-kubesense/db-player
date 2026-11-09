@@ -131,6 +131,10 @@ export type Column = {
   nullable: boolean
   isPrimaryKey: boolean
   default: string | null
+  /** The database assigns the value (auto-increment or a generated column), so a copy must omit it. */
+  generated: boolean
+  /** The generated column is AUTO_INCREMENT, so `LAST_INSERT_ID` names the new row's value. */
+  autoIncrement: boolean
 }
 
 export type SchemaColumn = { name: string; type: string }
@@ -171,6 +175,14 @@ export type SelectOptions = {
 export type RowPage = { result: QueryResult; total: number }
 
 export type RowValues = Record<string, unknown>
+
+/** A row as the database holds it, by column name. */
+export type CellRecord = Record<string, Cell>
+
+/** `index` is the position in the request of the row whose insert the database refused. */
+export type DuplicateResult =
+  | { ok: true; rows: CellRecord[] }
+  | { ok: false; error: string; index: number }
 
 export type TabId = string & { readonly __brand: 'TabId' }
 
