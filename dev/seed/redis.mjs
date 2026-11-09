@@ -7,6 +7,11 @@ const redis = new Redis({ host: '127.0.0.1', port, password: 'redis', db: 0 })
 const db1 = new Redis({ host: '127.0.0.1', port, password: 'redis', db: 1 })
 
 const DAY = 86_400
+
+/** `exec()` resolves with [error, result] pairs and never rejects, so a failed command needs this. */
+function throwOnFirstError(results) {
+  for (const [err] of results ?? []) if (err) throw err
+}
 await redis.flushall()
 
 const pipe = redis.pipeline()
@@ -50,10 +55,17 @@ pipe.call(
 )
 
 for (let i = 0; i < 20_000; i++) pipe.set(`bulk:${String(i).padStart(5, '0')}`, String(i))
-await pipe.exec()
+throwOnFirstError(await pipe.exec())
 
 await db1.flushdb()
-await db1.pipeline().set('other:one', '1').set('other:two', '2').hset('other:hash', 'a', 'b').exec()
+throwOnFirstError(
+  await db1
+    .pipeline()
+    .set('other:one', '1')
+    .set('other:two', '2')
+    .hset('other:hash', 'a', 'b')
+    .exec(),
+)
 
 console.log(`seeded ${await redis.dbsize()} keys in db0 and ${await db1.dbsize()} in db1`)
 redis.disconnect()
