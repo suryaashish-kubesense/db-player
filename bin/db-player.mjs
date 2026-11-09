@@ -205,7 +205,7 @@ function probe(spec) {
   return new Promise((resolve, reject) => {
     execFile(
       npx,
-      ['-y', spec, '--version'],
+      ['-y', '--package', spec, 'db-player', '--version'],
       { timeout: PROBE_TIMEOUT, encoding: 'utf8', shell: process.platform === 'win32' },
       (error, stdout, stderr) => {
         const printed = stdout.trim().split('\n').at(-1)?.trim() ?? ''
@@ -235,7 +235,19 @@ async function restart(spec, target) {
   const code = await new Promise((resolve) => {
     child = spawn(
       npx,
-      ['-y', spec, '--host', host, '--port', String(port), '--data', dataFile, '--no-open'],
+      [
+        '-y',
+        '--package',
+        spec,
+        'db-player',
+        '--host',
+        host,
+        '--port',
+        String(port),
+        '--data',
+        dataFile,
+        '--no-open',
+      ],
       { stdio: 'inherit', shell: process.platform === 'win32' },
     )
     child.on('error', (error) => {
