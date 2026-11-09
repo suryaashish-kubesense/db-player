@@ -194,10 +194,12 @@ function StringValue({ value }: { value: Extract<RedisValue, { type: 'string' }>
 type Merged = Exclude<RedisValue, { type: 'none' | 'unknown' }>
 
 function merge(pages: RedisValue[]): RedisValue {
+  const first = pages[0]!
   const last = pages.at(-1)!
   if (!('items' in last)) return last
   const items = pages.flatMap((p): unknown[] => ('items' in p ? p.items : []))
-  return { ...last, items } as RedisPaged
+  const start = 'start' in first ? { start: first.start } : {}
+  return { ...last, ...start, items } as RedisPaged
 }
 
 function collectionGrid(value: Exclude<Merged, { type: 'string' | 'json' }>) {
