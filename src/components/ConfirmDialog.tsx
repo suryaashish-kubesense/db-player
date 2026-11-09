@@ -14,6 +14,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  variant = 'danger',
   busy,
   onConfirm,
   onCancel,
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   title: string
   message: ReactNode
   confirmLabel: string
+  variant?: 'danger' | 'primary'
   busy?: boolean
   /** A rejection keeps the dialog open and is shown in it. */
   onConfirm: () => void | Promise<void>
@@ -45,7 +47,7 @@ export function ConfirmDialog({
       ) : null}
       <DialogFooter>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="danger" disabled={busy} onClick={() => void confirm()}>
+        <Button variant={variant} disabled={busy} onClick={() => void confirm()}>
           {confirmLabel}
         </Button>
       </DialogFooter>
