@@ -41,6 +41,11 @@ export const ArrowDown = (p: IconProps) => (
     <path d="M8 3v9.5M4 9l4 4 4-4" />
   </Icon>
 )
+export const ArrowUpRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4.5 11.5 11.5 4.5M5.5 4.5h6v6" />
+  </Icon>
+)
 export const Plus = (p: IconProps) => (
   <Icon {...p}>
     <path d="M8 3v10M3 8h10" />

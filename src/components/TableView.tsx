@@ -10,8 +10,10 @@ import { useDebouncedValue } from '@tanstack/react-pacer'
 import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
+import { foreignKeyTarget } from '~/lib/foreignKeys'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
 import { useDraftSaver } from '~/lib/useDraftSaver'
+import { useWorkspaceActions } from '~/lib/workspace'
 import {
   NO_PINNED,
   changeDraft,
@@ -30,7 +32,7 @@ import type { Cell, CellRecord, DuplicateOutcome, OrderBy, TabId } from '~/lib/t
 import { deleteRows, duplicateRows, insertRow, updateRow } from '~/server/fns'
 import { color, duration, ease, fontSize, size, space } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DataGrid, type GridColumn, type GridDraft } from './DataGrid'
+import { DataGrid, type GridColumn, type GridDraft, type GridLink } from './DataGrid'
 import { InsertRowDialog } from './InsertRowDialog'
 import { Button } from './ui/Button'
 import { ChevronLeft, ChevronRight, Copy, Key, Plus, Refresh, Trash } from './ui/icons'
@@ -147,6 +149,7 @@ type Props = {
 
 export function TableView({ tabId, savedWhere, connectionId, database, table }: Props) {
   const qc = useQueryClient()
+  const actions = useWorkspaceActions()
   const { data: schema } = useSuspenseQuery(schemaQuery(connectionId, database, table))
   const [tab, setTab] = useState<'data' | 'structure'>('data')
   const [page, setPage] = useState(0)
@@ -209,6 +212,7 @@ export function TableView({ tabId, savedWhere, connectionId, database, table }: 
       nullable: meta?.nullable,
       isKey: meta?.isPrimaryKey,
       generated: meta?.generated,
+      linked: schema.foreignKeys.some((fk) => fk.links.some((l) => l.column === c.name)),
     }
   })
   const editable = schema.editBlockedReason === null
@@ -251,6 +255,33 @@ export function TableView({ tabId, savedWhere, connectionId, database, table }: 
     r.draft?.status.kind === 'failed' ? [{ at: i + 1, error: r.draft.status.error }] : [],
   )
   const total = rows.data?.total ?? 0
+
+  /** Saved rows only. A draft has no settled value to follow, and a NULL part leaves nothing to open. */
+  const linkAt = (rowIndex: number, colIndex: number): GridLink | null => {
+    const row = display[rowIndex]
+    const name = columns[colIndex]?.name
+    if (!row || row.draft || name === undefined) return null
+    const fk = schema.foreignKeys.find((k) => k.links.some((l) => l.column === name))
+    if (!fk) return null
+    const target = foreignKeyTarget(
+      fk,
+      (column) => row.cells[columns.findIndex((c) => c.name === column)],
+      (column) => columns.find((c) => c.name === column)?.type ?? '',
+    )
+    if (!target) return null
+    return {
+      label: target.label,
+      follow: () => {
+        setActionError(null)
+        actions
+          .openTable(connectionId, target.database, target.table, {
+            where: target.where,
+            after: tabId,
+          })
+          .catch((error: unknown) => setActionError(errorMessage(error)))
+      },
+    }
+  }
 
   const onCommit = async (rowIndex: number, column: GridColumn, value: string | null) => {
     const row = display[rowIndex]
@@ -491,6 +522,7 @@ export function TableView({ tabId, savedWhere, connectionId, database, table }: 
           drafts={gridDrafts}
           onSaveDraft={(i, edit) => void onSaveDraft(i, edit)}
           onDiscardDraft={onDiscardDraft}
+          linkAt={linkAt}
         />
       </div>
     </div>
