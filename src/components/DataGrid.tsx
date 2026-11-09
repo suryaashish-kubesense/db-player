@@ -187,8 +187,8 @@ export type GridColumn = {
   generated?: boolean
 }
 
-/** A row that exists only here, not yet saved. `conflicts` are the column indexes the database refused. */
-export type GridDraft = { error: string; conflicts: ReadonlySet<number> }
+/** A row that exists only here, not yet saved. `error` and `conflicts` (column indexes) are set once a save was refused. */
+export type GridDraft = { error: string | null; conflicts: ReadonlySet<number> }
 
 type CellEdit = { column: GridColumn; value: string | null }
 
@@ -512,7 +512,7 @@ function Grid({
                       conflict && styles.conflict,
                       isEditing && styles.editing,
                     )}
-                    title={conflict && unsaved ? unsaved.error : formatCell(value)}
+                    title={conflict && unsaved?.error ? unsaved.error : formatCell(value)}
                     onDoubleClick={() => {
                       if (!onCommit || auto) return
                       const text = value === null || value === undefined ? '' : formatCell(value)

@@ -104,6 +104,12 @@ async function openTable(connection, table) {
   await pane.locator('[data-row="0"]').waitFor()
 }
 
+const draftRow = pane.locator('[data-draft]')
+const noErrorShown = async () =>
+  (await page.getByRole('status').count()) === 0 &&
+  (await page.getByRole('alert').count()) === 0 &&
+  (await pane.locator('[data-conflict]').count()) === 0
+
 async function flashing(row) {
   return page.evaluate(
     (r) =>
@@ -145,7 +151,29 @@ try {
   const original = [await text(2, 0), await text(2, 1), await text(2, 2)]
   await pick(2).click()
   await duplicateButton(1).click()
+  await draftRow.waitFor()
+  check(
+    'duplicate shows a draft below its source with the same values',
+    (await pane.locator('[data-row="3"]').getAttribute('data-draft')) === '' &&
+      (await text(3, 0)) === 'auto' &&
+      (await text(3, 1)) === original[1] &&
+      (await text(3, 2)) === original[2] &&
+      (await text(2, 0)) === original[0],
+    `${await text(3, 0)} ${await text(3, 1)} ${await text(3, 2)}`,
+  )
+  check('the draft shows no error, banner or highlight', await noErrorShown())
+  check(
+    'duplicate inserts nothing',
+    mysql('SELECT COUNT(*) FROM dupcheck.items') === '500' &&
+      (await pane.getByText(/of 500 ·/).count()) === 1,
+  )
+  check(
+    'the first draft has the keyboard focus',
+    await draftRow.evaluate((el) => el === document.activeElement),
+  )
+  await page.getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(/of 501 ·/).waitFor()
+  await draftRow.waitFor({ state: 'detached' })
   const maxId = mysql('SELECT MAX(id) FROM dupcheck.items')
   const copyRow = [await text(3, 0), await text(3, 1), await text(3, 2)]
   check(
@@ -181,6 +209,8 @@ try {
   await pick(3).click()
   await pick(0).click()
   await duplicateButton(1).click()
+  await draftRow.waitFor()
+  await page.getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(/of 502 ·/).waitFor()
   await holdFlash('duplicated-row', 'light')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -196,6 +226,23 @@ try {
   await pick(0).click()
   await pick(5).click()
   await duplicateButton(2).click()
+  await pane.locator('[data-draft]').nth(1).waitFor()
+  check(
+    'two drafts, each under its own source, nothing inserted',
+    (await draftRow.count()) === 2 &&
+      (await pane.locator('[data-row="1"]').getAttribute('data-draft')) === '' &&
+      (await pane.locator('[data-row="7"]').getAttribute('data-draft')) === '' &&
+      (await text(1, 1)) === names[0] &&
+      (await text(7, 1)) === names[1] &&
+      mysql('SELECT COUNT(*) FROM dupcheck.items') === '502',
+  )
+  await page.getByRole('button', { name: 'Save row' }).first().click()
+  await pane.getByText(/of 503 ·/).waitFor()
+  check(
+    'saving one draft leaves the other unsaved',
+    (await draftRow.count()) === 1 && mysql('SELECT COUNT(*) FROM dupcheck.items') === '503',
+  )
+  await page.getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(/of 504 ·/).waitFor()
   const a = await text(1, 0)
   const b = await text(7, 0)
@@ -213,8 +260,8 @@ try {
     flat,
   )
   check(
-    'both copies are selected',
-    (await pick(1).isChecked()) && (await pick(7).isChecked()) && !(await pick(0).isChecked()),
+    'the last saved copy is selected',
+    (await pick(7).isChecked()) && !(await pick(0).isChecked()),
   )
   await settle(1800)
 
@@ -254,6 +301,8 @@ try {
   // ---------- page change ----------
   await pick(0).click()
   await duplicateButton(1).click()
+  await draftRow.waitFor()
+  await page.getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(/of 504 ·/).waitFor()
   check('copy pinned under row 1', (await text(1, 0)) !== '2')
   await page.getByRole('button', { name: 'Next page' }).click()
@@ -266,16 +315,12 @@ try {
     `${await text(0, 0)} ${await text(1, 0)} ${await text(2, 0)}`,
   )
 
-  // ---------- natural key: the refused copy is an inline draft ----------
+  // ---------- natural key: a refused save turns into an error on the draft ----------
   await openTable('dup-mysql', 'codes')
   await pick(0).click()
   await duplicateButton(1).click()
-  const draftRow = pane.locator('[data-draft]')
   await draftRow.waitFor()
-  check(
-    'no dialog opens when the database refuses a copy',
-    (await page.getByRole('dialog').count()) === 0,
-  )
+  check('no dialog opens for a duplicate', (await page.getByRole('dialog').count()) === 0)
   check(
     'the draft sits directly below its source with the same values',
     (await text(0, 0)) === 'alpha' &&
@@ -283,17 +328,22 @@ try {
       (await text(1, 1)) === 'First' &&
       (await pane.locator('[data-row="1"]').getAttribute('data-draft')) === '',
   )
+  check('no error is shown before Save', await noErrorShown())
+  check('nothing was inserted', mysql('SELECT COUNT(*) FROM dupcheck.codes') === '2')
+  check('a draft cannot be selected', (await pick(1).count()) === 0)
+  await page.getByRole('button', { name: 'Save row' }).click()
+  await page.getByRole('status').waitFor()
   check(
-    'only the key cell is marked as conflicting',
+    'only the key cell is marked as conflicting after Save',
     (await cell(1, 0).getAttribute('data-conflict')) === '' &&
       (await cell(1, 1).getAttribute('data-conflict')) === null,
   )
   check(
     'the database message is readable',
-    /Duplicate entry/i.test(await page.getByRole('status').innerText()),
+    /Duplicate entry/i.test(await page.getByRole('status').innerText()) &&
+      /could not be saved/.test(await page.getByRole('status').innerText()),
   )
-  check('nothing was inserted', mysql('SELECT COUNT(*) FROM dupcheck.codes') === '2')
-  check('a draft cannot be selected', (await pick(1).count()) === 0)
+  check('the refused save inserted nothing', mysql('SELECT COUNT(*) FROM dupcheck.codes') === '2')
   await cell(1, 0).dblclick()
   const codeInput = page.getByRole('textbox', { name: 'Edit code' })
   await codeInput.fill('alpha-2')
@@ -319,7 +369,6 @@ try {
   await pick(0).click()
   await duplicateButton(1).click()
   await draftRow.waitFor()
-  check('no dialog for the unique email', (await page.getByRole('dialog').count()) === 0)
   check(
     'draft has the same values, id shown as auto',
     (await text(1, 0)) === 'auto' &&
@@ -328,30 +377,18 @@ try {
       (await text(0, 1)) === 'ann@example.com',
     `${await text(1, 0)} ${await text(1, 1)} ${await text(1, 2)}`,
   )
-  check(
-    'the email cell is marked, id and name are not',
-    (await cell(1, 1).getAttribute('data-conflict')) === '' &&
-      (await cell(1, 0).getAttribute('data-conflict')) === null &&
-      (await cell(1, 2).getAttribute('data-conflict')) === null,
-  )
-  check(
-    'the status line names the key',
-    /Duplicate entry 'ann@example.com' for key '(users\.)?user_email_key'/.test(
-      await page.getByRole('status').innerText(),
-    ),
-  )
+  check('the unchanged duplicate shows no error, banner or highlight', await noErrorShown())
   check('the database still has 4 users', mysql('SELECT COUNT(*) FROM dupcheck.users') === '4')
-  await settle(300)
-  await page.screenshot({ path: `${shots}/duplicate-draft-light.png` })
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await settle(300)
-  await page.screenshot({ path: `${shots}/duplicate-draft-dark.png` })
-
-  // Escape discards the draft and inserts nothing
   check(
     'the new draft has the keyboard focus',
     await draftRow.evaluate((el) => el === document.activeElement),
   )
+  await settle(300)
+  await page.screenshot({ path: `${shots}/duplicate-draft-new-light.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await settle(300)
+  await page.screenshot({ path: `${shots}/duplicate-draft-new-dark.png` })
+
   await page.keyboard.press('Escape')
   await draftRow.waitFor({ state: 'detached' })
   check(
@@ -360,26 +397,36 @@ try {
   )
   check('the source row is untouched', (await text(1, 1)) === 'bob@example.com')
 
-  // the x button discards too
-  await pick(0).click()
   await duplicateButton(1).click()
   await draftRow.waitFor()
   await page.getByRole('button', { name: 'Discard row' }).click()
   await draftRow.waitFor({ state: 'detached' })
   check('the x action discards the draft', mysql('SELECT COUNT(*) FROM dupcheck.users') === '4')
 
-  // saving without fixing keeps the draft with the new error
-  await pick(0).click()
+  // Save without fixing: the error and the conflicting cell appear only now
   await duplicateButton(1).click()
   await draftRow.waitFor()
   await page.getByRole('button', { name: 'Save row' }).click()
-  await settle(800)
+  await page.getByRole('status').waitFor()
   check(
-    'saving an unfixed draft keeps it, still marked',
+    'a refused save keeps the draft and marks the email cell',
     (await draftRow.count()) === 1 &&
       (await cell(1, 1).getAttribute('data-conflict')) === '' &&
+      (await cell(1, 0).getAttribute('data-conflict')) === null &&
+      (await cell(1, 2).getAttribute('data-conflict')) === null &&
       mysql('SELECT COUNT(*) FROM dupcheck.users') === '4',
   )
+  check(
+    'the status line names the key',
+    /Duplicate entry 'ann@example.com' for key '(users\.)?user_email_key'/.test(
+      await page.getByRole('status').innerText(),
+    ),
+  )
+  await settle(300)
+  await page.screenshot({ path: `${shots}/duplicate-draft-failed-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await settle(300)
+  await page.screenshot({ path: `${shots}/duplicate-draft-failed-light.png` })
 
   // edit two cells, then save with the Save action
   await cell(1, 2).dblclick()
@@ -411,6 +458,7 @@ try {
       (await text(1, 1)) === 'ann2@example.com',
   )
   check('the saved copy is highlighted', await flashing(1))
+  check('the status line is gone after the save', (await page.getByRole('status').count()) === 0)
   await settle(1800)
 
   // Escape in the cell editor cancels the edit and keeps the draft
@@ -430,7 +478,7 @@ try {
   await draftRow.waitFor({ state: 'detached' })
   check('a second Escape discards the draft', (await draftRow.count()) === 0)
 
-  // ---------- several rows: independent outcomes ----------
+  // ---------- several rows: independent drafts ----------
   await page.getByRole('button', { name: 'Refresh rows' }).click()
   await settle(800)
   check('refresh drops drafts', (await draftRow.count()) === 0)
@@ -439,23 +487,35 @@ try {
   for (let i = 0; i < before; i++) userNames.push(await text(i, 2))
   const ann = userNames.indexOf('Ann')
   const dan = userNames.indexOf('Dan')
+  const [lo, hi] = [Math.min(ann, dan), Math.max(ann, dan)]
   await pick(ann).click()
   await pick(dan).click()
   await duplicateButton(2).click()
+  await pane.locator('[data-draft]').nth(1).waitFor()
+  check(
+    'two drafts, each under its own source, nothing inserted',
+    (await draftRow.count()) === 2 &&
+      (await text(ann < dan ? lo + 1 : hi + 2, 2)) === 'Ann' &&
+      (await text(ann < dan ? hi + 2 : lo + 1, 2)) === 'Dan' &&
+      mysql('SELECT COUNT(*) FROM dupcheck.users') === String(before) &&
+      (await noErrorShown()),
+  )
+  await draftRow.filter({ hasText: 'Dan' }).getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(new RegExp(`of ${before + 1} ·`)).waitFor()
   check(
-    'the fine row is saved and the refused one is a draft',
+    'saving Dan inserts only Dan and leaves the other draft quiet',
     mysql("SELECT COUNT(*) FROM dupcheck.users WHERE name = 'Dan'") === '2' &&
       mysql("SELECT COUNT(*) FROM dupcheck.users WHERE name = 'Ann'") === '1' &&
-      (await draftRow.count()) === 1,
+      (await draftRow.count()) === 1 &&
+      (await page.getByRole('status').count()) === 0,
   )
+  await draftRow.filter({ hasText: 'Ann' }).getByRole('button', { name: 'Save row' }).click()
+  await page.getByRole('status').waitFor()
   check(
-    'the draft is below Ann, the saved copy below Dan',
-    (await text(ann + 1, 0)) === 'auto' &&
-      (await text(ann + 1, 2)) === 'Ann' &&
-      (await text(ann + 3, 2)) === 'Dan' &&
-      (await text(ann + 3, 0)) !== 'auto',
-    `${await text(ann + 1, 0)} ${await text(ann + 1, 2)} ${await text(ann + 3, 2)}`,
+    'saving Ann is refused and only now shows the error',
+    mysql("SELECT COUNT(*) FROM dupcheck.users WHERE name = 'Ann'") === '1' &&
+      (await draftRow.count()) === 1 &&
+      /Duplicate entry/.test(await page.getByRole('status').innerText()),
   )
   await page.getByRole('columnheader', { name: /^name/ }).click()
   await settle(800)
@@ -466,8 +526,14 @@ try {
   await pane.getByText(/of 3 ·/).waitFor()
   await pick(1).click()
   await duplicateButton(1).click()
+  await draftRow.waitFor()
+  check(
+    'clickhouse duplicate inserts nothing',
+    ch('SELECT count() FROM dupcheck.events') === '3' && (await noErrorShown()),
+  )
+  await page.getByRole('button', { name: 'Save row' }).click()
   await pane.getByText(/of 4 ·/).waitFor()
-  check('clickhouse row count +1', ch('SELECT count() FROM dupcheck.events') === '4')
+  check('clickhouse row count +1 after Save', ch('SELECT count() FROM dupcheck.events') === '4')
   check(
     'clickhouse copy shows below its source with the same values',
     (await text(1, 1)) === 'bob' && (await text(2, 1)) === 'bob' && (await text(2, 0)) === '2',

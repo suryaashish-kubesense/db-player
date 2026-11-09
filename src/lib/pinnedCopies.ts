@@ -3,17 +3,13 @@ import type { Cell } from './types'
 /** A copy the database accepted, held under the row it was copied from until the view changes. */
 export type SavedCopy = { kind: 'saved'; key: string; cells: Cell[] }
 
-/**
- * A copy the database refused, shown unsaved under its source so the user can fix it in place.
- * `conflicts` names the columns of the unique key it hit.
- */
-export type DraftCopy = {
-  kind: 'draft'
-  id: string
-  cells: Cell[]
-  error: string
-  conflicts: readonly string[]
-}
+/** A draft is `new` until a save is attempted. `conflicts` names the columns of the unique key a refused save hit. */
+export type DraftStatus =
+  | { kind: 'new' }
+  | { kind: 'failed'; error: string; conflicts: readonly string[] }
+
+/** An unsaved copy shown under its source for the user to edit and save or discard. */
+export type DraftCopy = { kind: 'draft'; id: string; cells: Cell[]; status: DraftStatus }
 
 export type PinnedCopy = SavedCopy | DraftCopy
 

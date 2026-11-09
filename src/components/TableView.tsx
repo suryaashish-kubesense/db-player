@@ -21,6 +21,7 @@ import {
   saveDraft,
   unpinKeys,
   type DraftCopy,
+  type DraftStatus,
   type Pinned,
   type SavedCopy,
 } from '~/lib/pinnedCopies'
@@ -39,6 +40,7 @@ import { Num } from './ui/Num'
 const PAGE_SIZE = 200
 const NO_SELECTION: ReadonlySet<string> = new Set()
 const FLASH_MS = 1600
+const NO_CONFLICTS: ReadonlySet<number> = new Set()
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -173,7 +175,7 @@ export function TableView({ connectionId, database, table }: Props) {
   }
 
   const update = useMutation({ mutationFn: updateRow, onSuccess: refreshRows })
-  const duplicate = useMutation({ mutationFn: duplicateRows, onSettled: refreshRows })
+  const saveCopy = useMutation({ mutationFn: duplicateRows, onSettled: refreshRows })
   const insert = useMutation({ mutationFn: insertRow, onSuccess: refreshRows })
   const remove = useMutation({ mutationFn: deleteRows, onSuccess: refreshRows })
 
@@ -211,12 +213,22 @@ export function TableView({ connectionId, database, table }: Props) {
   const gridDrafts = new Map<number, GridDraft>(
     display.flatMap((r, i) =>
       r.draft
-        ? [[i, { error: r.draft.error, conflicts: conflictIndexes(r.draft.conflicts) }] as const]
+        ? [
+            [
+              i,
+              r.draft.status.kind === 'failed'
+                ? {
+                    error: r.draft.status.error,
+                    conflicts: conflictIndexes(r.draft.status.conflicts),
+                  }
+                : { error: null, conflicts: NO_CONFLICTS },
+            ] as const,
+          ]
         : [],
     ),
   )
-  const unsavedRows = display.flatMap((r, i) =>
-    r.draft ? [{ at: i + 1, error: r.draft.error }] : [],
+  const failedRows = display.flatMap((r, i) =>
+    r.draft?.status.kind === 'failed' ? [{ at: i + 1, error: r.draft.status.error }] : [],
   )
   const total = rows.data?.total ?? 0
 
@@ -260,47 +272,21 @@ export function TableView({ connectionId, database, table }: Props) {
     return { kind: 'saved', key: rowKey(cells), cells }
   }
 
-  /** Generated columns stay empty until the database fills them. */
-  const draftOf = (
-    cells: Cell[],
-    outcome: Extract<DuplicateOutcome, { ok: false }>,
-    id: string,
-  ): DraftCopy => ({
+  const draftOf = (cells: Cell[], status: DraftStatus, id: string): DraftCopy => ({
     kind: 'draft',
     id,
-    cells: cells.map((v, i) => (columns[i]?.generated ? null : v)),
-    error: outcome.error,
-    conflicts: outcome.conflicts,
+    cells,
+    status,
   })
 
-  const onDuplicate = async () => {
-    const sources = [...selected].sort((a, b) => a - b).flatMap((i) => display[i] ?? [])
-    setActionError(null)
-    let outcomes: DuplicateOutcome[]
-    try {
-      outcomes = await duplicate.mutateAsync({
-        data: { ...params, rows: sources.map((r) => rowRecord(r.cells)) },
-      })
-    } catch (error) {
-      setActionError(errorMessage(error))
-      return
-    }
+  /** Generated columns stay empty until the database fills them. */
+  const onDuplicate = () => {
     let next = pinned
-    const ids: string[] = []
-    sources.forEach((source, i) => {
-      const outcome = outcomes[i]
-      if (!outcome) return
-      const sourceKey = rowKey(source.cells)
-      if (outcome.ok) {
-        const added = [savedCopy(outcome.row)]
-        ids.push(...copyIds(next, sourceKey, added))
-        next = pin(next, sourceKey, added)
-      } else {
-        next = pin(next, sourceKey, [draftOf(source.cells, outcome, crypto.randomUUID())])
-      }
-    })
+    for (const source of [...selected].sort((a, b) => a - b).flatMap((i) => display[i] ?? [])) {
+      const cells = source.cells.map((v, i) => (columns[i]?.generated ? null : v))
+      next = pin(next, rowKey(source.cells), [draftOf(cells, { kind: 'new' }, crypto.randomUUID())])
+    }
     setPinned(next)
-    showSaved(ids)
   }
 
   const onSaveDraft = async (
@@ -308,20 +294,28 @@ export function TableView({ connectionId, database, table }: Props) {
     edit?: { column: GridColumn; value: string | null },
   ) => {
     const draft = display[rowIndex]?.draft
-    if (!draft || duplicate.isPending) return
+    if (!draft || saveCopy.isPending) return
     const col = edit ? columns.findIndex((c) => c.name === edit.column.name) : -1
     const cells = draft.cells.map((v, i) => (i === col ? (edit?.value ?? null) : v))
     setActionError(null)
     let outcome: DuplicateOutcome | undefined
     try {
-      ;[outcome] = await duplicate.mutateAsync({ data: { ...params, rows: [rowRecord(cells)] } })
+      ;[outcome] = await saveCopy.mutateAsync({ data: { ...params, rows: [rowRecord(cells)] } })
     } catch (error) {
       setActionError(errorMessage(error))
       return
     }
     if (!outcome) return
     if (!outcome.ok) {
-      setPinned((p) => changeDraft(p, draft.id, () => draftOf(cells, outcome, draft.id)))
+      setPinned((p) =>
+        changeDraft(p, draft.id, () =>
+          draftOf(
+            cells,
+            { kind: 'failed', error: outcome.error, conflicts: outcome.conflicts },
+            draft.id,
+          ),
+        ),
+      )
       return
     }
     const saved = saveDraft(pinned, draft.id, savedCopy(outcome.row))
@@ -379,7 +373,7 @@ export function TableView({ connectionId, database, table }: Props) {
         </Button>
         <div {...stylex.props(styles.spacer)} />
         {selected.size > 0 ? (
-          <Button disabled={duplicate.isPending} onClick={() => void onDuplicate()}>
+          <Button onClick={onDuplicate}>
             <Copy />
             <span>
               Duplicate <Num>{selected.size}</Num> {selected.size === 1 ? 'row' : 'rows'}
@@ -441,18 +435,20 @@ export function TableView({ connectionId, database, table }: Props) {
           {actionError}
         </div>
       ) : null}
-      {unsavedRows.length > 0 ? (
+      {failedRows.length > 0 ? (
         <div role="status" {...stylex.props(styles.error)}>
-          <div>
-            {unsavedRows.length === 1 ? 'This copy was' : `${unsavedRows.length} copies were`} not
-            saved. Edit the highlighted cells, then press Enter to save or Escape to discard.
-          </div>
-          {unsavedRows.map((r) => (
+          {failedRows.map((r) => (
             <div key={r.at}>
-              {unsavedRows.length > 1 ? `Row ${r.at}: ` : ''}
+              {failedRows.length > 1 ? `Row ${r.at}: ` : ''}
               {r.error}
             </div>
           ))}
+          <div>
+            {failedRows.length === 1
+              ? 'This copy could not be saved'
+              : 'These copies could not be saved'}
+            . Edit the highlighted cells and save again.
+          </div>
         </div>
       ) : null}
       {rows.isError ? (
