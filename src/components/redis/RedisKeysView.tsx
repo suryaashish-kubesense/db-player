@@ -160,12 +160,24 @@ function KeyList({
   const items = virtualizer.getVirtualItems()
   const lastIndex = items.at(-1)?.index ?? 0
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = keys
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = keys
   useEffect(() => {
-    if (lastIndex >= entries.length - LOAD_AHEAD && hasNextPage && !isFetchingNextPage) {
+    if (
+      lastIndex >= entries.length - LOAD_AHEAD &&
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError
+    ) {
       void fetchNextPage()
     }
-  }, [lastIndex, entries.length, hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [
+    lastIndex,
+    entries.length,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  ])
 
   return (
     <>
