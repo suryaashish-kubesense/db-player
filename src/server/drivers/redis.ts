@@ -17,7 +17,7 @@ import type { Connection } from '~/lib/types'
 import { planRedisReadOnly, RedisReadOnlyViolation, type Probe } from '../redisReadonly'
 import { fingerprint } from './shared'
 
-const strict = new TextDecoder('utf-8', { fatal: true })
+const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 const decode = (buf: Buffer): string | null => {
   try {
