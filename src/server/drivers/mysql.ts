@@ -357,12 +357,13 @@ export const mysqlDriver: SqlDriver = {
         w.params,
       )
       const stored = found[0]
-      if (!stored) throw new Error('The copy was inserted but could not be read back.')
+      const base = stored ?? {
+        ...Object.fromEntries(columns.map((c) => [c.name, c.generated ? null : row[c.name]])),
+        ...(autoKey ? { [autoKey]: String(header.insertId) } : {}),
+      }
       outcomes.push({
         ok: true,
-        row: Object.fromEntries(
-          Object.entries(stored).map(([name, v]) => [name, normalizeCell(v)]),
-        ),
+        row: Object.fromEntries(Object.entries(base).map(([name, v]) => [name, normalizeCell(v)])),
       })
     }
     return outcomes
