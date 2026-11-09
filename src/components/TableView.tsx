@@ -10,7 +10,10 @@ import { useDebouncedValue } from '@tanstack/react-pacer'
 import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
+import { foreignKeyTarget } from '~/lib/foreignKeys'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
+import { useDraftSaver } from '~/lib/useDraftSaver'
+import { useWorkspaceActions } from '~/lib/workspace'
 import {
   NO_PINNED,
   changeDraft,
@@ -25,11 +28,11 @@ import {
   type Pinned,
   type SavedCopy,
 } from '~/lib/pinnedCopies'
-import type { Cell, CellRecord, DuplicateOutcome, OrderBy } from '~/lib/types'
+import type { Cell, CellRecord, DuplicateOutcome, OrderBy, TabId } from '~/lib/types'
 import { deleteRows, duplicateRows, insertRow, updateRow } from '~/server/fns'
 import { color, duration, ease, fontSize, size, space } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DataGrid, type GridColumn, type GridDraft } from './DataGrid'
+import { DataGrid, type GridColumn, type GridDraft, type GridLink } from './DataGrid'
 import { InsertRowDialog } from './InsertRowDialog'
 import { Button } from './ui/Button'
 import { ChevronLeft, ChevronRight, Copy, Key, Plus, Refresh, Trash } from './ui/icons'
@@ -135,15 +138,25 @@ const styles = stylex.create({
   keyCell: { color: color.muted },
 })
 
-type Props = { connectionId: string; database: string; table: string }
+type Props = {
+  tabId: TabId
+  /** The tab's stored row filter. It changes when something else, such as a foreign key link, sets it. */
+  savedWhere: string
+  connectionId: string
+  database: string
+  table: string
+}
 
-export function TableView({ connectionId, database, table }: Props) {
+export function TableView({ tabId, savedWhere, connectionId, database, table }: Props) {
   const qc = useQueryClient()
+  const actions = useWorkspaceActions()
   const { data: schema } = useSuspenseQuery(schemaQuery(connectionId, database, table))
   const [tab, setTab] = useState<'data' | 'structure'>('data')
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState<OrderBy | undefined>()
-  const [whereText, setWhereText] = useState('')
+  const [whereText, setWhereText] = useState(savedWhere)
+  const [seenWhere, setSeenWhere] = useState(savedWhere)
+  const saveWhere = useDraftSaver({ id: tabId })
   const [where] = useDebouncedValue(whereText, { wait: 400 })
   const [selection, setSelection] = useState(NO_SELECTION)
   const [pinned, setPinned] = useState<Pinned>(NO_PINNED)
@@ -174,6 +187,16 @@ export function TableView({ connectionId, database, table }: Props) {
     setPinned(NO_PINNED)
   }
 
+  /** The stored filter moved on its own, and a save of the user's typing is not that. */
+  if (savedWhere !== seenWhere) {
+    setSeenWhere(savedWhere)
+    if (savedWhere !== whereText) {
+      setWhereText(savedWhere)
+      setPage(0)
+      resetView()
+    }
+  }
+
   const update = useMutation({ mutationFn: updateRow, onSuccess: refreshRows })
   const saveCopy = useMutation({ mutationFn: duplicateRows, onSettled: refreshRows })
   const insert = useMutation({ mutationFn: insertRow, onSuccess: refreshRows })
@@ -189,6 +212,7 @@ export function TableView({ connectionId, database, table }: Props) {
       nullable: meta?.nullable,
       isKey: meta?.isPrimaryKey,
       generated: meta?.generated,
+      linked: schema.foreignKeys.some((fk) => fk.links.some((l) => l.column === c.name)),
     }
   })
   const editable = schema.editBlockedReason === null
@@ -231,6 +255,33 @@ export function TableView({ connectionId, database, table }: Props) {
     r.draft?.status.kind === 'failed' ? [{ at: i + 1, error: r.draft.status.error }] : [],
   )
   const total = rows.data?.total ?? 0
+
+  /** Saved rows only. A draft has no settled value to follow, and a NULL part leaves nothing to open. */
+  const linkAt = (rowIndex: number, colIndex: number): GridLink | null => {
+    const row = display[rowIndex]
+    const name = columns[colIndex]?.name
+    if (!row || row.draft || name === undefined) return null
+    const fk = schema.foreignKeys.find((k) => k.links.some((l) => l.column === name))
+    if (!fk) return null
+    const target = foreignKeyTarget(
+      fk,
+      (column) => row.cells[columns.findIndex((c) => c.name === column)],
+      (column) => columns.find((c) => c.name === column)?.type ?? '',
+    )
+    if (!target) return null
+    return {
+      label: target.label,
+      follow: () => {
+        setActionError(null)
+        actions
+          .openTable(connectionId, target.database, target.table, {
+            where: target.where,
+            after: tabId,
+          })
+          .catch((error: unknown) => setActionError(errorMessage(error)))
+      },
+    }
+  }
 
   const onCommit = async (rowIndex: number, column: GridColumn, value: string | null) => {
     const row = display[rowIndex]
@@ -355,6 +406,7 @@ export function TableView({ connectionId, database, table }: Props) {
             value={whereText}
             onChange={(e) => {
               setWhereText(e.target.value)
+              saveWhere(e.target.value)
               setPage(0)
               resetView()
             }}
@@ -470,6 +522,7 @@ export function TableView({ connectionId, database, table }: Props) {
           drafts={gridDrafts}
           onSaveDraft={(i, edit) => void onSaveDraft(i, edit)}
           onDiscardDraft={onDiscardDraft}
+          linkAt={linkAt}
         />
       </div>
     </div>

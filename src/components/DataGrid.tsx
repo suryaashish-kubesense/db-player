@@ -12,10 +12,10 @@ import { useRef, useState } from 'react'
 import { formatCell } from '~/lib/format'
 import type { Cell, OrderBy } from '~/lib/types'
 import { isNumericType } from '~/lib/numeric'
-import { color, duration, ease, font, fontSize, media } from '../tokens.stylex'
+import { color, duration, ease, font, fontSize, media, radius } from '../tokens.stylex'
 import { PendingPane } from './PendingPane'
 import { Checkbox } from './ui/Checkbox'
-import { ArrowDown, ArrowUp, Check, Close, Key } from './ui/icons'
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, Close, Key } from './ui/icons'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 
@@ -27,6 +27,7 @@ const MIN_WIDTH = 72
 const MAX_WIDTH = 360
 const SAMPLE_ROWS = 50
 const MONO_GLYPH = 7.2
+const LINK_ROOM = 28
 
 const fade = stylex.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } })
 
@@ -150,6 +151,7 @@ const styles = stylex.create({
     },
   },
   cell: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
     paddingInline: 10,
@@ -165,6 +167,42 @@ const styles = stylex.create({
     borderBottomColor: color.border,
   },
   numeric: { justifyContent: 'flex-end' },
+  linked: { paddingInlineEnd: LINK_ROOM },
+  link: {
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineEnd: 4,
+    marginBlock: 'auto',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 20,
+    height: 20,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    cursor: 'pointer',
+    color: color.text,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': { default: null, [media.hover]: color.active },
+      ':focus-visible': color.active,
+    },
+    opacity: {
+      default: 0.6,
+      [media.hover]: {
+        default: 0.3,
+        [stylex.when.ancestor(':hover')]: 0.75,
+        ':hover': 1,
+      },
+      ':focus-visible': 1,
+    },
+    outline: { default: 'none', ':focus-visible': `1px solid ${color.primary}` },
+    transitionProperty: 'opacity, background-color, transform',
+    transitionDuration: duration.press,
+    transitionTimingFunction: ease.out,
+    transform: { default: 'none', ':active': 'scale(0.9)' },
+  },
   selectCell: { justifyContent: 'center', paddingInline: 0 },
   draftActions: { justifyContent: 'center', gap: 2, paddingInline: 0 },
   conflict: {
@@ -185,7 +223,12 @@ export type GridColumn = {
   isKey?: boolean
   /** Filled in by the database (auto-increment, computed), so an unsaved row shows it as "auto". */
   generated?: boolean
+  /** Part of a foreign key. Its cells leave room for the link arrow, whether or not they have one. */
+  linked?: boolean
 }
+
+/** A cell's arrow to the row it points at. */
+export type GridLink = { label: string; follow: () => void }
 
 /** A row that exists only here, not yet saved. `error` and `conflicts` (column indexes) are set once a save was refused. */
 export type GridDraft = { error: string | null; conflicts: ReadonlySet<number> }
@@ -210,6 +253,8 @@ type Props = {
   /** Saves an unsaved row, with the cell edit that was just made if any. */
   onSaveDraft?: (rowIndex: number, edit?: CellEdit) => void
   onDiscardDraft?: (rowIndex: number) => void
+  /** The link a cell offers, or `null` for none. Called while rendering a cell, so keep it cheap. */
+  linkAt?: (rowIndex: number, colIndex: number) => GridLink | null
 }
 
 const NO_DRAFTS: ReadonlyMap<number, GridDraft> = new Map()
@@ -226,12 +271,13 @@ function measure(columns: GridColumn[], rows: Cell[][]): number[] {
   const sample = rows.slice(0, SAMPLE_ROWS)
   return columns.map((c, i) => {
     const head = c.name.length * 7.4 + 20 + (c.isKey ? 18 : 0) + 18
+    const room = c.linked ? LINK_ROOM - 10 : 0
     const type = c.type.length * 7.2 + 20
     const body =
       sample.reduce((max, row) => Math.max(max, Math.min(formatCell(row[i]).length, 60)), 0) *
         MONO_GLYPH +
       20
-    return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, head, type, body)))
+    return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, head, type, body + room)))
   })
 }
 
@@ -253,6 +299,7 @@ function Grid({
   drafts = NO_DRAFTS,
   onSaveDraft,
   onDiscardDraft,
+  linkAt,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; original: string } | null>(
@@ -499,6 +546,7 @@ function Grid({
                 const isEditing = editing?.row === item.index && editing.col === colIndex
                 const auto = unsaved && column?.generated
                 const conflict = unsaved?.conflicts.has(colIndex)
+                const link = isEditing ? null : (linkAt?.(item.index, colIndex) ?? null)
                 return (
                   <div
                     key={cell.id}
@@ -507,6 +555,7 @@ function Grid({
                     {...stylex.props(
                       styles.cell,
                       column && isNumeric(column) && styles.numeric,
+                      column?.linked && styles.linked,
                       onCommit && styles.editable,
                       (value === null || auto) && styles.null,
                       conflict && styles.conflict,
@@ -545,6 +594,21 @@ function Grid({
                     ) : (
                       formatCell(value)
                     )}
+                    {link ? (
+                      <button
+                        type="button"
+                        aria-label={link.label}
+                        title={link.label}
+                        {...stylex.props(styles.link)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          link.follow()
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <ArrowUpRight />
+                      </button>
+                    ) : null}
                   </div>
                 )
               })}

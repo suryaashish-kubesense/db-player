@@ -56,8 +56,17 @@ export function useWorkspaceActions() {
 
   return {
     activate: (tabId: TabId) => navigate({ to: '/t/$tabId', params: { tabId } }),
-    openTable: (connectionId: string, database: string, table: string) =>
-      open({ kind: 'table', connectionId, database, table }),
+    /** `where` replaces the row filter of the table's tab, whether the tab is new or already open. */
+    openTable: (
+      connectionId: string,
+      database: string,
+      table: string,
+      extra: { where?: string; after?: TabId } = {},
+    ) =>
+      open(
+        { kind: 'table', connectionId, database, table },
+        { sql: extra.where, after: extra.after },
+      ),
     openRedisKeys: (connectionId: string, database: RedisDb) =>
       open({ kind: 'redis-keys', connectionId, database }),
     openSql: (connectionId: string) => open({ kind: 'sql', connectionId, database: null }),

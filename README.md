@@ -39,7 +39,11 @@ Tables and SQL editors open in tabs, each bound to its own connection, so severa
 | `Alt+]` / `Alt+[`  | Next / previous tab                       |
 | `Alt+1` to `Alt+9` | Jump to that tab                          |
 
-A SQL tab has its own database picker; its queries and autocomplete use that database.
+A SQL tab has its own database picker; its queries and autocomplete use that database. A table tab keeps its row filter (the WHERE box) with the tab, so it comes back after a reload.
+
+## Foreign keys
+
+In a MySQL table, each cell of a column that belongs to a declared foreign key shows a faint arrow. It opens the referenced table in a tab, filtered to the row the value points at, whether that table is another one, the same one or in another database. A composite key is one arrow per column that opens the row matching every part. A NULL value, or a composite key with a NULL part, has no arrow, and neither does an unsaved copy. If the referenced table is already open, its filter changes to the new row. Only keys the database declares are followed; db-player does not guess from column names.
 
 ## Redis
 

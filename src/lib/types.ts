@@ -146,9 +146,25 @@ export type SqlSchemaResult = { defaultDatabase: string | null; schema: SqlSchem
 
 export type TableInfo = { name: string; isView: boolean }
 
+/** One column of a foreign key and the column it points at, so no column is left unpaired. */
+export type ForeignKeyLink = { column: string; referencedColumn: string }
+
+/**
+ * A foreign key the database declares. A composite key is one link across all its columns, in
+ * the order the constraint lists them.
+ */
+export type ForeignKey = {
+  name: string
+  /** The database of the referenced table, which can differ from the one the key lives in. */
+  references: { database: string; table: string }
+  links: [ForeignKeyLink, ...ForeignKeyLink[]]
+}
+
 export type TableSchema = {
   columns: Column[]
   keyColumns: string[]
+  /** Declared keys only. Engines without foreign keys report none. */
+  foreignKeys: ForeignKey[]
   editBlockedReason: string | null
 }
 
@@ -207,7 +223,7 @@ export type NewTabTarget = Omit<SqlTarget, 'serial'> | TableTarget | RedisKeysTa
 export type Tab = {
   id: TabId
   target: TabTarget
-  /** Saved editor draft, `''` for table tabs. */
+  /** The saved editor draft of a SQL tab, or the row filter (WHERE text) of a table tab. */
   sql: string
   position: number
 }
