@@ -318,9 +318,9 @@ export function TableView({ connectionId, database, table }: Props) {
       )
       return
     }
-    const saved = saveDraft(pinned, draft.id, savedCopy(outcome.row))
-    setPinned(saved.pinned)
-    showSaved([saved.id])
+    const copy = savedCopy(outcome.row)
+    setPinned((p) => saveDraft(p, draft.id, copy).pinned)
+    showSaved([saveDraft(pinned, draft.id, copy).id])
   }
 
   const onDiscardDraft = (rowIndex: number) => {
