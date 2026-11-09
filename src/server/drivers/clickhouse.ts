@@ -1,6 +1,7 @@
 import { createClient, type ClickHouseClient } from '@clickhouse/client'
 import type {
   Cell,
+  CellRecord,
   Column,
   Connection,
   QueryResult,
@@ -167,6 +168,8 @@ export const clickhouseDriver: SqlDriver = {
       nullable: /Nullable\(/.test(String(r.type)),
       isPrimaryKey: Number(r.is_in_primary_key) === 1 || Number(r.is_in_sorting_key) === 1,
       default: r.default_expression ? String(r.default_expression) : null,
+      generated: false,
+      autoIncrement: false,
     }))
     const keyColumns = columns.filter((c) => c.isPrimaryKey).map((c) => c.name)
     const engine = String(tables[0]?.engine ?? '')
@@ -275,6 +278,11 @@ export const clickhouseDriver: SqlDriver = {
   async insertRow(conn, ref, values) {
     const client = getClient(conn)
     await client.insert({ table: qualified(ref), values: [values], format: 'JSONEachRow' })
+  },
+
+  async duplicateRows(conn, ref, rows): Promise<CellRecord[]> {
+    await getClient(conn).insert({ table: qualified(ref), values: rows, format: 'JSONEachRow' })
+    return rows as CellRecord[]
   },
 
   async deleteRows(conn, ref, keys) {

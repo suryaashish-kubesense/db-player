@@ -150,6 +150,7 @@ export const duration = stylex.defineVars({
 export const media = stylex.defineConsts({
   hover: '@media (hover: hover) and (pointer: fine)',
   noHover: '@media (hover: none), (pointer: coarse)',
+  reducedMotion: '@media (prefers-reduced-motion: reduce)',
 })
 
 export const folder = stylex.defineVars({ hue: 'transparent' })

@@ -1,4 +1,5 @@
 import type {
+  CellRecord,
   Connection,
   QueryResult,
   RowPage,
@@ -31,6 +32,12 @@ export interface SqlDriver {
   /** `key` holds the key-column values identifying the row; `changes` the new values. */
   updateRow(conn: Connection, ref: TableRef, key: RowValues, changes: RowValues): Promise<void>
   insertRow(conn: Connection, ref: TableRef, values: RowValues): Promise<void>
+  /**
+   * Inserts a copy of each source row (all columns, by name), letting the database assign
+   * generated values. Returns the inserted rows as the database holds them, in source order.
+   * Throws `RowInsertError` when the database refuses a copy.
+   */
+  duplicateRows(conn: Connection, ref: TableRef, rows: RowValues[]): Promise<CellRecord[]>
   deleteRows(conn: Connection, ref: TableRef, keys: RowValues[]): Promise<void>
   dispose(connectionId: string): Promise<void>
 }

@@ -3,10 +3,12 @@ import mysql, {
   type PoolConnection,
   type FieldPacket,
   type ResultSetHeader,
+  type RowDataPacket,
 } from 'mysql2/promise'
 import mysqlCore, { type Connection as CoreConnection } from 'mysql2'
 import type {
   Cell,
+  CellRecord,
   Column,
   Connection,
   QueryResult,
@@ -14,7 +16,13 @@ import type {
   TableInfo,
   TableSchema,
 } from '~/lib/types'
-import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns, normalizeCell } from './shared'
+import {
+  RowInsertError,
+  SQL_SCHEMA_ROW_CAP,
+  fingerprint,
+  groupColumns,
+  normalizeCell,
+} from './shared'
 import type { SqlDriver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
@@ -48,6 +56,11 @@ function getPool(conn: Connection): Pool {
   return pool
 }
 
+const AUTO_INCREMENT = /\bauto_increment\b/i
+/** `DEFAULT_GENERATED` is an ordinary default expression and copies like any value. */
+const COMPUTED = /\b(VIRTUAL|STORED) GENERATED\b/i
+const extra = (r: Record<string, string | number | null>) => String(r.extra ?? '')
+
 const NO_MATCH = 'No row matched the key. The row may have changed or been deleted.'
 
 const quote = (name: string) => `\`${name.replaceAll('`', '``')}\``
@@ -73,6 +86,15 @@ function whereKey(key: RowValues): { sql: string; params: unknown[] } {
     return `${quote(col)} = ?`
   })
   return { sql: parts.join(' AND '), params }
+}
+
+/** mysql2 expands objects and arrays in `?` into SQL lists, so JSON values go in as text. */
+function bindable(value: unknown, type: string): unknown {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'string' && /blob|binary/i.test(type) && /^0x[0-9a-f]*$/i.test(value))
+    return Buffer.from(value.slice(2), 'hex')
+  return value
 }
 
 async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T>): Promise<T> {
@@ -193,7 +215,7 @@ export const mysqlDriver: SqlDriver = {
     const rows = await rowsOf(
       pool,
       `SELECT column_name AS name, column_type AS type, is_nullable AS nullable,
-              column_key AS col_key, column_default AS dflt
+              column_key AS col_key, column_default AS dflt, extra AS extra
          FROM information_schema.columns
         WHERE table_schema = ? AND table_name = ?
         ORDER BY ordinal_position`,
@@ -205,6 +227,8 @@ export const mysqlDriver: SqlDriver = {
       nullable: r.nullable === 'YES',
       isPrimaryKey: r.col_key === 'PRI',
       default: r.dflt === null || r.dflt === undefined ? null : String(r.dflt),
+      generated: AUTO_INCREMENT.test(extra(r)) || COMPUTED.test(extra(r)),
+      autoIncrement: AUTO_INCREMENT.test(extra(r)),
     }))
     const tables = await rowsOf(
       pool,
@@ -281,6 +305,47 @@ export const mysqlDriver: SqlDriver = {
       sql,
       cols.map((c) => values[c]),
     )
+  },
+
+  async duplicateRows(conn, ref, rows): Promise<CellRecord[]> {
+    const { columns, keyColumns } = await mysqlDriver.describeTable(conn, ref)
+    const types = new Map(columns.map((c) => [c.name, c.type]))
+    const autoKey = columns.find((c) => c.autoIncrement)?.name
+    if (columns.some((c) => keyColumns.includes(c.name) && c.generated && !c.autoIncrement))
+      throw new Error('The primary key is computed by the database, so a copy cannot be read back.')
+    const copied = columns.filter((c) => !c.generated).map((c) => c.name)
+    const sql =
+      copied.length === 0
+        ? `INSERT INTO ${qualified(ref)} () VALUES ()`
+        : `INSERT INTO ${qualified(ref)} (${copied.map(quote).join(', ')}) VALUES (${copied.map(() => '?').join(', ')})`
+    return inTransaction(getPool(conn), async (c) => {
+      const inserted: CellRecord[] = []
+      for (const [index, row] of rows.entries()) {
+        let header: ResultSetHeader
+        try {
+          ;[header] = await c.query<ResultSetHeader>(
+            sql,
+            copied.map((name) => bindable(row[name], types.get(name) ?? '')),
+          )
+        } catch (error) {
+          throw new RowInsertError(index, error instanceof Error ? error.message : String(error))
+        }
+        const key = Object.fromEntries(
+          keyColumns.map((k) => [k, k === autoKey ? header.insertId : row[k]]),
+        )
+        const w = whereKey(key)
+        const [found] = await c.query<RowDataPacket[]>(
+          `SELECT * FROM ${qualified(ref)} WHERE ${w.sql} LIMIT 1`,
+          w.params,
+        )
+        const stored = found[0]
+        if (!stored) throw new Error('The copy was inserted but could not be read back.')
+        inserted.push(
+          Object.fromEntries(Object.entries(stored).map(([name, v]) => [name, normalizeCell(v)])),
+        )
+      }
+      return inserted
+    })
   },
 
   async deleteRows(conn, ref, keys) {

@@ -6,6 +6,7 @@ import {
   newTabTargetSchema,
   tabIdSchema,
   type Connection,
+  type DuplicateResult,
 } from '~/lib/types'
 import { REDIS_PAGE_SIZE, redisDbSchema, type RedisCommandResult } from '~/lib/redis'
 import {
@@ -15,6 +16,7 @@ import {
   testConnection as testDriver,
 } from './drivers'
 import type { UpdateStatus } from '~/lib/update'
+import { RowInsertError } from './drivers/shared'
 import { launcher } from './launcher'
 import { parseRedisCommand } from './redisCommand'
 import * as store from './store'
@@ -164,6 +166,20 @@ export const insertRow = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { conn, driver } = await writableTable(data.connectionId, data.database, data.table)
     await driver.insertRow(conn, data, data.values)
+  })
+
+export const duplicateRows = createServerFn({ method: 'POST' })
+  .validator(tableRef.extend({ rows: z.array(rowValues).min(1) }))
+  .handler(async ({ data }): Promise<DuplicateResult> => {
+    const { conn, driver } = await writableTable(data.connectionId, data.database, data.table)
+    try {
+      return { ok: true, rows: await driver.duplicateRows(conn, data, data.rows) }
+    } catch (error) {
+      if (error instanceof RowInsertError) {
+        return { ok: false, error: error.message, index: error.index }
+      }
+      throw error
+    }
   })
 
 export const deleteRows = createServerFn({ method: 'POST' })

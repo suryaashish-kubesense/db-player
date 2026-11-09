@@ -26,6 +26,8 @@ const MAX_WIDTH = 360
 const SAMPLE_ROWS = 50
 const MONO_GLYPH = 7.2
 
+const fade = stylex.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } })
+
 const styles = stylex.create({
   scroller: {
     flex: 1,
@@ -127,6 +129,18 @@ const styles = stylex.create({
     },
   }),
   rowSelected: { backgroundColor: color.selection },
+  rowFlash: {
+    '::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      pointerEvents: 'none',
+      backgroundColor: `color-mix(in srgb, ${color.success} ${color.tintActive}, transparent)`,
+      animationName: { default: fade, [media.reducedMotion]: 'none' },
+      animationDuration: '1.4s',
+      animationTimingFunction: ease.out,
+    },
+  },
   cell: {
     display: 'flex',
     alignItems: 'center',
@@ -163,6 +177,8 @@ type Props = {
   onCommit?: (rowIndex: number, column: GridColumn, value: string | null) => Promise<void>
   selected?: ReadonlySet<number>
   onSelectedChange?: (selected: Set<number>) => void
+  /** Rows to flash briefly, such as ones that were just inserted. */
+  highlighted?: ReadonlySet<number>
 }
 
 const features = tableFeatures({ columnSizingFeature, columnResizingFeature })
@@ -198,6 +214,7 @@ function Grid({
   onCommit,
   selected,
   onSelectedChange,
+  highlighted,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; original: string } | null>(
@@ -348,6 +365,7 @@ function Grid({
               {...stylex.props(
                 styles.row(template, width, item.start),
                 isSelected && styles.rowSelected,
+                highlighted?.has(item.index) && styles.rowFlash,
               )}
             >
               {selectable ? (
