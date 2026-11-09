@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { parseRedisDb, redisDbMessage, redisDbOf, type RedisReply } from '~/lib/redis'
 import { isRedisKind, type Cell, type Connection, type QueryResult } from '~/lib/types'
 import { redisDriver } from './drivers'
+import { printRedisText } from '~/lib/redisQuote'
 import { parseRedisCommand, quoteRedisArg, RedisCommandError } from './redisCommand'
 import { REDIS_LIMITS, RedisReadOnlyViolation } from './redisReadonly'
 import { ReadOnlyViolation, runReadOnlyQuery } from './readonly'
@@ -60,19 +61,15 @@ function formatResult(result: QueryResult): string {
   return lines.join('\n')
 }
 
-function needsQuotes(text: string): boolean {
-  for (const ch of text) if (ch === '"' || ch < ' ' || ch === '\x7f') return true
-  return false
-}
-
 /**
- * A string prints as it is, unless it is not UTF-8, has a double quote or has a control character.
- * Then it prints in redis-cli's quoted form, so a cell that starts with a quote is always a quoted
- * string, and `parseRedisCommand` reads it back as the same bytes.
+ * A string prints as it is when `parseRedisCommand` reads the bare text back as that one argument.
+ * Otherwise (not UTF-8, empty, whitespace, a quote, a control character) it prints in redis-cli's
+ * quoted form, so a cell that starts with a quote is always a quoted string, and
+ * `parseRedisCommand` reads it back as the same bytes.
  */
 function replyText(reply: Extract<RedisReply, { t: 'text' }>): string {
   if (reply.binary) return quoteRedisArg(Buffer.from(reply.v, 'hex'))
-  return needsQuotes(reply.v) ? quoteRedisArg(reply.v) : reply.v
+  return printRedisText(reply.v)
 }
 
 function replyCell(reply: RedisReply): Cell {
@@ -144,7 +141,7 @@ function createServer(): McpServer {
   server.registerTool(
     'run_query',
     {
-      description: `Run one read-only SQL statement (SELECT, WITH, SHOW, DESCRIBE, DESC or EXPLAIN) on a MySQL or ClickHouse connection, or one read-only Redis command (GET, HGETALL, LRANGE, SCAN, TYPE, TTL, XRANGE, JSON.GET and the like) on a Redis connection. Writes, DDL, multiple statements, and for Redis every command off the read-only list (KEYS, EVAL, SELECT, MULTI, blocking and pub/sub commands) are rejected. At most ${ROW_CAP} rows come back, so aggregate, add LIMIT, or for Redis page with SCAN and ranges. ${SCHEMA_HINT} For Redis, discover keys with SCAN 0 MATCH pattern COUNT 100, then TYPE key and read it with the command for its type. A Redis reply is limited to ${REDIS_LIMITS.maxItems} items and ${REDIS_LIMITS.maxBytes} bytes per value: a command that could return more is refused with what to use instead (SCAN-style paging, COUNT, LIMIT, a narrower range, GETRANGE). A Redis value prints as it is, except that one with bytes that are not UTF-8, a double quote or a control character prints in redis-cli quoted form, such as "\\xde\\xad\\xbe\\xef" (escapes: \\xHH, \\\\, \\", \\n, \\r, \\t). A key from SCAN output can be pasted back into TYPE or GET exactly as printed. nil prints as (nil).`,
+      description: `Run one read-only SQL statement (SELECT, WITH, SHOW, DESCRIBE, DESC or EXPLAIN) on a MySQL or ClickHouse connection, or one read-only Redis command (GET, HGETALL, LRANGE, SCAN, TYPE, TTL, XRANGE, JSON.GET and the like) on a Redis connection. Writes, DDL, multiple statements, and for Redis every command off the read-only list (KEYS, EVAL, SELECT, MULTI, blocking and pub/sub commands) are rejected. At most ${ROW_CAP} rows come back, so aggregate, add LIMIT, or for Redis page with SCAN and ranges. ${SCHEMA_HINT} For Redis, discover keys with SCAN 0 MATCH pattern COUNT 100, then TYPE key and read it with the command for its type. A Redis reply is limited to ${REDIS_LIMITS.maxItems} items and ${REDIS_LIMITS.maxBytes} bytes per value: a command that could return more is refused with what to use instead (SCAN-style paging, COUNT, LIMIT, a narrower range, GETRANGE). A Redis value prints as it is, except that one that is empty, has bytes that are not UTF-8, whitespace, a quote or a control character prints in redis-cli quoted form, such as "\\xde\\xad\\xbe\\xef" (escapes: \\xHH, \\\\, \\", \\n, \\r, \\t). A key from SCAN output can be pasted back into TYPE or GET exactly as printed. nil prints as (nil).`,
       inputSchema: {
         connection: z
           .string()

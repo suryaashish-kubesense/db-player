@@ -1,4 +1,5 @@
 import type { RedisReply } from './redis'
+import { quoteRedisArg } from './redisQuote'
 
 /** Offered when the server refuses `COMMAND LIST`, and merged into its answer. */
 export const COMMON_REDIS_COMMANDS = `
@@ -8,7 +9,10 @@ append bitcount bitop bitpos blmove blpop brpop bzpopmax bzpopmin client command
   .split(/\s+/)
   .map((n) => n.toUpperCase())
 
-/** The reply the way redis-cli prints it. */
+const hexBytes = (hex: string) =>
+  Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16))
+
+/** The reply the way redis-cli prints it. Strings are quoted, so a copied key or value pastes back. */
 export function formatReplyCli(reply: RedisReply): string[] {
   switch (reply.t) {
     case 'nil':
@@ -18,7 +22,7 @@ export function formatReplyCli(reply: RedisReply): string[] {
     case 'error':
       return [`(error) ${reply.v}`]
     case 'text':
-      return [reply.binary ? `(binary) 0x${reply.v}` : JSON.stringify(reply.v)]
+      return [quoteRedisArg(reply.binary ? hexBytes(reply.v) : reply.v)]
     case 'array': {
       if (reply.v.length === 0) return ['(empty array)']
       const width = String(reply.v.length).length + 2

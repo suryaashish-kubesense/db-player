@@ -86,32 +86,4 @@ export function parseRedisCommand(input: string): Buffer[] {
 export const word = (arg: Buffer | undefined): string =>
   arg?.toString('latin1').replace(/[a-z]/g, (c) => c.toUpperCase()) ?? ''
 
-const QUOTED_ESCAPES: Record<number, string> = {
-  0x5c: '\\\\',
-  0x22: '\\"',
-  10: '\\n',
-  13: '\\r',
-  9: '\\t',
-  8: '\\b',
-  7: '\\a',
-}
-
-/**
- * One argument as a double-quoted token that `parseRedisCommand` reads back as the same bytes.
- * Bytes (a binary value) are escaped as `\xHH` unless they are printable ASCII. A string keeps its
- * printable characters, non-ASCII ones included, and escapes only the rest.
- */
-export function quoteRedisArg(arg: Buffer | string): string {
-  let out = '"'
-  const put = (code: number, raw: string) => {
-    out +=
-      QUOTED_ESCAPES[code] ??
-      (code < 0x20 || code === 0x7f ? `\\x${code.toString(16).padStart(2, '0')}` : raw)
-  }
-  if (typeof arg === 'string') for (const ch of arg) put(ch.codePointAt(0)!, ch)
-  else
-    for (const byte of arg)
-      if (byte >= 0x80) out += `\\x${byte.toString(16).padStart(2, '0')}`
-      else put(byte, String.fromCharCode(byte))
-  return `${out}"`
-}
+export { printRedisText, quoteRedisArg } from '~/lib/redisQuote'

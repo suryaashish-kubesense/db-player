@@ -123,7 +123,7 @@ try {
   mkdirSync(bundleDir, { recursive: true })
   writeFileSync(
     `${bundleDir}entry.ts`,
-    `export { redisDriver } from '${root}src/server/drivers/redis'\nexport { parseRedisCommand, quoteRedisArg } from '${root}src/server/redisCommand'\nexport { planRedisReadOnly, rangeCount, REDIS_LIMITS } from '${root}src/server/redisReadonly'\n`,
+    `export { redisDriver } from '${root}src/server/drivers/redis'\nexport { parseRedisCommand, printRedisText, quoteRedisArg } from '${root}src/server/redisCommand'\nexport { planRedisReadOnly, rangeCount, REDIS_LIMITS } from '${root}src/server/redisReadonly'\n`,
   )
   const bundle = await rolldown({
     input: `${bundleDir}entry.ts`,
@@ -136,6 +136,7 @@ try {
     redisDriver,
     parseRedisCommand,
     quoteRedisArg,
+    printRedisText,
     planRedisReadOnly,
     rangeCount,
     REDIS_LIMITS,
@@ -143,14 +144,14 @@ try {
 
   // reads, one or more per type
   const READS = [
-    ['GET str:plain', (t) => t === 'hello redis'],
-    ['GET str:unicode', (t) => t === 'héllo wörld, 日本語'],
-    ['get str:plain', (t) => t === 'hello redis'],
-    ['   GET   str:plain  ', (t) => t === 'hello redis'],
-    ['GET "str:plain"', (t) => t === 'hello redis'],
-    ['"GET" \'str:plain\'', (t) => t === 'hello redis'],
-    ['GET "key with spaces ünïcode 日本"', (t) => t === 'value of the odd key'],
-    ['GET "bin\\x00\\xffk"', (t) => t === 'value of a binary key'],
+    ['GET str:plain', (t) => t === '"hello redis"'],
+    ['GET str:unicode', (t) => t === '"héllo wörld, 日本語"'],
+    ['get str:plain', (t) => t === '"hello redis"'],
+    ['   GET   str:plain  ', (t) => t === '"hello redis"'],
+    ['GET "str:plain"', (t) => t === '"hello redis"'],
+    ['"GET" \'str:plain\'', (t) => t === '"hello redis"'],
+    ['GET "key with spaces ünïcode 日本"', (t) => t === '"value of the odd key"'],
+    ['GET "bin\\x00\\xffk"', (t) => t === '"value of a binary key"'],
     ['MGET str:plain str:unicode', (t) => t.includes('hello redis') && t.includes('items: 2')],
     ['STRLEN str:1mb', (t) => t === '1048576'],
     ['GETRANGE str:plain 0 4', (t) => t === 'hello'],
@@ -176,7 +177,7 @@ try {
       (t) => t.includes('item 0') && t.includes('item 2') && t.includes('items: 3'),
     ],
     ['LLEN list:big', (t) => t === '1000'],
-    ['LINDEX list:big 5', (t) => t === 'item 5'],
+    ['LINDEX list:big 5', (t) => t === '"item 5"'],
     ['LPOS list:big "item 7"', (t) => t === '7'],
     ['SMEMBERS set:colors', (t) => t.includes('magenta') && t.includes('items: 5')],
     ['SCARD set:colors', (t) => t === '5'],
@@ -767,7 +768,7 @@ try {
     viaType.text,
   )
   const viaGet = await run(`GET ${binKey}`)
-  check('and into GET', viaGet.text === 'value of a binary key', viaGet.text)
+  check('and into GET', viaGet.text === '"value of a binary key"', viaGet.text)
   const binValue = await run('GET str:binary')
   check(
     'a binary value prints in quoted form',
@@ -1103,6 +1104,49 @@ try {
   check(
     'quoting: strings parse back to their UTF-8 bytes',
     texts.every((t) => same(parseRedisCommand(`GET ${quoteRedisArg(t)}`)[1], Buffer.from(t))),
+  )
+
+  // a key printed bare or quoted by the MCP rule pastes back as the same bytes
+  const pasted = (printed) => parseRedisCommand(`GET ${printed}`)
+  const rendersBack = (text) => {
+    const argv = pasted(printRedisText(text))
+    return argv.length === 2 && same(argv[1], Buffer.from(text))
+  }
+  const keys = ['user name', "'abc", "a'b", '""', '', '\t', '\ufeff', 'a\ufeffb', '\u00a0', '\\x41']
+  check(
+    'printing: awkward keys paste back as the same bytes',
+    keys.every(rendersBack),
+    keys.filter((k) => !rendersBack(k)),
+  )
+  check(
+    'printing: a plain key stays bare and an awkward one is quoted',
+    printRedisText('user:1') === 'user:1' &&
+      printRedisText('user name') === '"user name"' &&
+      printRedisText('') === '""' &&
+      printRedisText("a'b") === `"a'b"`,
+  )
+  const badBytes = []
+  for (let b = 0; b < 256; b++) {
+    const buf = Buffer.from([b])
+    const printed = b < 0x80 ? printRedisText(String.fromCharCode(b)) : quoteRedisArg(buf)
+    const argv = pasted(printed)
+    if (argv.length !== 2 || !same(argv[1], buf)) badBytes.push(b)
+  }
+  check(
+    'printing: all 256 single bytes paste back as the same bytes',
+    badBytes.length === 0,
+    badBytes,
+  )
+  const badPoints = []
+  for (let cp = 0; cp <= 0xffff; cp++) {
+    if (cp >= 0xd800 && cp <= 0xdfff) continue
+    for (const text of [String.fromCharCode(cp), `a${String.fromCharCode(cp)}b`])
+      if (!rendersBack(text)) badPoints.push(cp)
+  }
+  check(
+    'printing: every BMP character alone and inside a word pastes back',
+    badPoints.length === 0,
+    badPoints.slice(0, 10),
   )
 } finally {
   store.exec(`DELETE FROM connections WHERE id LIKE 'rmcp-%'`)

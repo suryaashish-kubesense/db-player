@@ -392,7 +392,7 @@ try {
   check('PING replies', true)
   await input.fill('HGETALL hash:small')
   await input.press('Enter')
-  await out.getByText('(binary) 0xdeadbeef').waitFor()
+  await out.getByText('"\\xde\\xad\\xbe\\xef"').waitFor()
   const hgetall = await out.innerText()
   check(
     'HGETALL prints field and value pairs',
@@ -444,7 +444,7 @@ try {
   await input.fill('HGETALL hash:small')
   await shot('console-pre')
   await input.press('Enter')
-  await out.getByText('(binary) 0xdeadbeef').waitFor()
+  await out.getByText('"\\xde\\xad\\xbe\\xef"').waitFor()
   for (const scheme of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.waitForTimeout(250)
