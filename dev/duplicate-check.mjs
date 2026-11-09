@@ -509,6 +509,16 @@ try {
       (await draftRow.count()) === 1 &&
       (await page.getByRole('status').count()) === 0,
   )
+  const danId = await text(ann + 3, 0)
+  const copyId = await text(ann + 4, 0)
+  check(
+    'the saved Dan copy sits below Dan with its own id',
+    (await text(ann + 3, 2)) === 'Dan' &&
+      (await text(ann + 4, 2)) === 'Dan' &&
+      copyId !== danId &&
+      /^\d+$/.test(copyId),
+    `${danId} ${copyId}`,
+  )
   await draftRow.filter({ hasText: 'Ann' }).getByRole('button', { name: 'Save row' }).click()
   await page.getByRole('status').waitFor()
   check(
