@@ -20,7 +20,7 @@ This downloads the newest release, starts it on http://127.0.0.1:3700 and opens 
 | `--no-open`        |                                                      | Do not open the browser               |
 | `-v`, `--version`  |                                                      | Print the version                     |
 
-Connections, saved passwords and the MCP token live in the `--data` file, so back it up and keep it private. db-player prints a line when a newer version exists. Set `DB_PLAYER_NO_UPDATE_CHECK=1` to turn that off.
+Connections, saved passwords and the MCP token live in the `--data` file, so back it up and keep it private. db-player prints a line when a newer version exists, and shows an "Update to x.y.z" button in the top bar. The button asks to confirm, then restarts db-player on the same address with the same data file and reloads the page. It appears only when db-player was started with `npx`, not under `vp dev`. Set `DB_PLAYER_NO_UPDATE_CHECK=1` to turn the check and the button off.
 
 ## Develop
 

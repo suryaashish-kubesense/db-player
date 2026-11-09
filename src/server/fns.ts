@@ -14,6 +14,8 @@ import {
   sqlDriverFor,
   testConnection as testDriver,
 } from './drivers'
+import type { UpdateStatus } from '~/lib/update'
+import { launcher } from './launcher'
 import { parseRedisCommand } from './redisCommand'
 import * as store from './store'
 
@@ -296,3 +298,20 @@ export const getMcpToken = createServerFn({ method: 'GET' }).handler(() => store
 export const regenerateMcpToken = createServerFn({ method: 'POST' }).handler(() =>
   store.regenerateMcpToken(),
 )
+
+export const getUpdateStatus = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<UpdateStatus> => {
+    const hook = launcher()
+    if (!hook) return { kind: 'unsupported' }
+    const latest = await hook.newerVersion()
+    return latest
+      ? { kind: 'available', current: hook.version, latest }
+      : { kind: 'current', version: hook.version }
+  },
+)
+
+export const applyUpdate = createServerFn({ method: 'POST' }).handler(() => {
+  const hook = launcher()
+  if (!hook) throw new Error('This db-player was not started with npx, so it cannot update itself.')
+  return hook.update()
+})

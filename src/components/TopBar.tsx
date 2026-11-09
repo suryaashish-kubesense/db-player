@@ -7,6 +7,7 @@ import { Kbd } from './ui/Kbd'
 import { Logo } from './ui/Logo'
 import { PanelLeft } from './ui/icons'
 import { Tooltip } from './ui/Tooltip'
+import { UpdateButton } from './UpdateButton'
 
 const styles = stylex.create({
   bar: {
@@ -21,7 +22,7 @@ const styles = stylex.create({
     borderBottomStyle: 'solid',
     borderBottomColor: color.border,
   },
-  brand: { fontSize: fontSize.sm, fontWeight: 600, letterSpacing: 0.1 },
+  brand: { fontSize: fontSize.sm, fontWeight: 600, letterSpacing: 0.1, whiteSpace: 'nowrap' },
 })
 
 export function TopBar() {
@@ -44,6 +45,7 @@ export function TopBar() {
       </Tooltip>
       <Logo />
       <span {...stylex.props(styles.brand)}>db-player</span>
+      <UpdateButton />
     </header>
   )
 }
