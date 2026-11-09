@@ -302,7 +302,7 @@ export function TableView({ connectionId, database, table }: Props) {
           variant="ghost"
           aria-label="Refresh rows"
           onClick={() => {
-            setPinned(NO_PINNED)
+            resetView()
             void refreshRows()
           }}
         >
