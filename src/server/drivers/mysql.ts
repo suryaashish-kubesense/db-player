@@ -16,7 +16,13 @@ import type {
   TableInfo,
   TableSchema,
 } from '~/lib/types'
-import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns, normalizeCell } from './shared'
+import {
+  SQL_SCHEMA_ROW_CAP,
+  fingerprint,
+  groupColumns,
+  groupForeignKeys,
+  normalizeCell,
+} from './shared'
 import type { SqlDriver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
@@ -248,11 +254,31 @@ export const mysqlDriver: SqlDriver = {
       'SELECT table_type AS type FROM information_schema.tables WHERE table_schema = ? AND table_name = ?',
       [ref.database, ref.table],
     )
+    const foreignKeys = groupForeignKeys(
+      (
+        await rowsOf(
+          pool,
+          `SELECT constraint_name AS name, column_name AS col, referenced_table_schema AS ref_db,
+                  referenced_table_name AS ref_table, referenced_column_name AS ref_col
+             FROM information_schema.key_column_usage
+            WHERE table_schema = ? AND table_name = ? AND referenced_table_name IS NOT NULL
+            ORDER BY constraint_name, ordinal_position`,
+          [ref.database, ref.table],
+        )
+      ).map((r) => ({
+        name: String(r.name),
+        column: String(r.col),
+        refDatabase: String(r.ref_db),
+        refTable: String(r.ref_table),
+        refColumn: String(r.ref_col),
+      })),
+    )
     const keyColumns = columns.filter((c) => c.isPrimaryKey).map((c) => c.name)
     const isView = tables[0]?.type === 'VIEW'
     return {
       columns,
       keyColumns,
+      foreignKeys,
       editBlockedReason: isView
         ? 'Views are read-only.'
         : keyColumns.length === 0

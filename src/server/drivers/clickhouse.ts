@@ -177,6 +177,7 @@ export const clickhouseDriver: SqlDriver = {
     return {
       columns,
       keyColumns,
+      foreignKeys: [],
       editBlockedReason: !engine.endsWith('MergeTree')
         ? `Engine ${engine || 'unknown'} does not support row mutations. Editing is disabled.`
         : keyColumns.length === 0
