@@ -26,12 +26,3 @@ export function groupColumns(rows: Record<string, unknown>[]): SqlSchema {
   }
   return schema
 }
-
-export class RowInsertError extends Error {
-  constructor(
-    readonly index: number,
-    message: string,
-  ) {
-    super(message)
-  }
-}

@@ -1,7 +1,21 @@
 import type { Cell } from './types'
 
-/** A row the user duplicated, held under the row it was copied from until the view changes. */
-export type PinnedCopy = { key: string; cells: Cell[] }
+/** A copy the database accepted, held under the row it was copied from until the view changes. */
+export type SavedCopy = { kind: 'saved'; key: string; cells: Cell[] }
+
+/**
+ * A copy the database refused, shown unsaved under its source so the user can fix it in place.
+ * `conflicts` names the columns of the unique key it hit.
+ */
+export type DraftCopy = {
+  kind: 'draft'
+  id: string
+  cells: Cell[]
+  error: string
+  conflicts: readonly string[]
+}
+
+export type PinnedCopy = SavedCopy | DraftCopy
 
 /** Source row key to the copies pinned directly below it, newest first. */
 export type Pinned = ReadonlyMap<string, readonly PinnedCopy[]>
@@ -9,23 +23,25 @@ export type Pinned = ReadonlyMap<string, readonly PinnedCopy[]>
 export const NO_PINNED: Pinned = new Map()
 
 /** `id` names a row in the grid: its key, with `#n` for the nth row that shares it (ClickHouse keys repeat). */
-export type DisplayRow = { id: string; cells: Cell[]; copy: boolean }
+export type DisplayRow = { id: string; cells: Cell[]; draft: DraftCopy | null }
 
 export function pin(pinned: Pinned, sourceKey: string, added: PinnedCopy[]): Pinned {
   return new Map(pinned).set(sourceKey, [...added, ...(pinned.get(sourceKey) ?? [])])
 }
 
+const isSaved = (c: PinnedCopy, key: string) => c.kind === 'saved' && c.key === key
+
 /** The ids the copies get in the grid, for selecting and highlighting them right after the insert. */
-export function copyIds(pinned: Pinned, sourceKey: string, added: PinnedCopy[]): string[] {
-  let repeats = (pinned.get(sourceKey) ?? []).filter((c) => c.key === sourceKey).length
+export function copyIds(pinned: Pinned, sourceKey: string, added: SavedCopy[]): string[] {
+  let repeats = (pinned.get(sourceKey) ?? []).filter((c) => isSaved(c, sourceKey)).length
   return added.map((c) => (c.key === sourceKey ? `${c.key}#${++repeats}` : c.key))
 }
 
-/** Drops copies with a deleted key, and every group whose source was deleted. */
+/** Drops copies with a deleted key, and every group whose source was deleted. Drafts have no key to delete. */
 export function unpinKeys(pinned: Pinned, keys: ReadonlySet<string>): Pinned {
   const next = new Map<string, readonly PinnedCopy[]>()
   for (const [source, copies] of pinned) {
-    const kept = copies.filter((c) => !keys.has(c.key))
+    const kept = copies.filter((c) => c.kind === 'draft' || !keys.has(c.key))
     if (!keys.has(source) && kept.length > 0) next.set(source, kept)
   }
   return next
@@ -37,11 +53,42 @@ export function patchPinned(pinned: Pinned, key: string, column: number, value: 
     next.set(
       source,
       copies.map((c) =>
-        c.key === key ? { ...c, cells: c.cells.map((v, i) => (i === column ? value : v)) } : c,
+        isSaved(c, key) ? { ...c, cells: c.cells.map((v, i) => (i === column ? value : v)) } : c,
       ),
     )
   }
   return next
+}
+
+/** Replaces the draft with `id` in place, or removes it when `change` returns null. */
+export function changeDraft(
+  pinned: Pinned,
+  id: string,
+  change: (draft: DraftCopy) => PinnedCopy | null,
+): Pinned {
+  const next = new Map<string, readonly PinnedCopy[]>()
+  for (const [source, copies] of pinned) {
+    const changed = copies.flatMap((c) => {
+      if (c.kind !== 'draft' || c.id !== id) return [c]
+      const replacement = change(c)
+      return replacement ? [replacement] : []
+    })
+    if (changed.length > 0) next.set(source, changed)
+  }
+  return next
+}
+
+/** Turns a saved draft into a saved copy where it stood, and returns the id the copy gets in the grid. */
+export function saveDraft(
+  pinned: Pinned,
+  id: string,
+  saved: SavedCopy,
+): { pinned: Pinned; id: string } {
+  const source = [...pinned].find(([, copies]) =>
+    copies.some((c) => c.kind === 'draft' && c.id === id),
+  )?.[0]
+  const [copyId = saved.key] = source === undefined ? [] : copyIds(pinned, source, [saved])
+  return { pinned: changeDraft(pinned, id, () => saved), id: copyId }
 }
 
 /**
@@ -70,7 +117,7 @@ export function mergePinned(
     for (const [source, copies] of pinned) {
       if (!byKey.has(source) && !pulled.has(source)) continue
       for (const c of copies) {
-        if (c.key !== source && !pulled.has(c.key)) {
+        if (c.kind === 'saved' && c.key !== source && !pulled.has(c.key)) {
           pulled.add(c.key)
           grew = true
         }
@@ -80,30 +127,34 @@ export function mergePinned(
 
   const repeated = new Set<string>()
   for (const [source, copies] of pinned) {
-    if (copies.some((c) => c.key === source)) repeated.add(source)
+    if (copies.some((c) => isSaved(c, source))) repeated.add(source)
   }
 
   const out: DisplayRow[] = []
   const seen = new Map<string, number>()
   const emitted = new Set<string>()
-  const push = (key: string, cells: Cell[], copy: boolean) => {
+  const push = (key: string, cells: Cell[]) => {
     const n = seen.get(key) ?? 0
     seen.set(key, n + 1)
-    out.push({ id: n === 0 ? key : `${key}#${n}`, cells, copy })
+    out.push({ id: n === 0 ? key : `${key}#${n}`, cells, draft: null })
   }
-  const emit = (key: string, cells: Cell[], copy: boolean) => {
-    push(key, cells, copy)
+  const emit = (key: string, cells: Cell[]) => {
+    push(key, cells)
     const copies = pinned.get(key) ?? []
     for (const c of copies) {
+      if (c.kind === 'draft') {
+        out.push({ id: c.id, cells: c.cells, draft: c })
+        continue
+      }
       if (c.key === key || emitted.has(c.key)) continue
       emitted.add(c.key)
-      emit(c.key, byKey.get(c.key)?.[0] ?? c.cells, true)
+      emit(c.key, byKey.get(c.key)?.[0] ?? c.cells)
     }
-    const same = copies.filter((c) => c.key === key)
+    const same = copies.filter((c) => isSaved(c, key))
     if (same.length === 0) return
     const extras = (byKey.get(key) ?? []).slice(1)
     for (let i = 0; i < Math.max(same.length, extras.length); i++) {
-      push(key, extras[i] ?? same[Math.min(i, same.length - 1)]?.cells ?? cells, true)
+      push(key, extras[i] ?? same[Math.min(i, same.length - 1)]?.cells ?? cells)
     }
   }
 
@@ -115,7 +166,7 @@ export function mergePinned(
       if (walked.has(key)) return
       walked.add(key)
     }
-    emit(key, row, false)
+    emit(key, row)
   })
   return out
 }

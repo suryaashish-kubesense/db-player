@@ -179,10 +179,13 @@ export type RowValues = Record<string, unknown>
 /** A row as the database holds it, by column name. */
 export type CellRecord = Record<string, Cell>
 
-/** `index` is the position in the request of the row whose insert the database refused. */
-export type DuplicateResult =
-  | { ok: true; rows: CellRecord[] }
-  | { ok: false; error: string; index: number }
+/**
+ * What happened to one row of a duplicate request. A refused copy carries the database's message
+ * and the columns of the unique key it hit (empty when the database did not say).
+ */
+export type DuplicateOutcome =
+  | { ok: true; row: CellRecord }
+  | { ok: false; error: string; conflicts: string[] }
 
 export type TabId = string & { readonly __brand: 'TabId' }
 

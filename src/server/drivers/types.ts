@@ -1,6 +1,6 @@
 import type {
-  CellRecord,
   Connection,
+  DuplicateOutcome,
   QueryResult,
   RowPage,
   RowValues,
@@ -34,10 +34,10 @@ export interface SqlDriver {
   insertRow(conn: Connection, ref: TableRef, values: RowValues): Promise<void>
   /**
    * Inserts a copy of each source row (all columns, by name), letting the database assign
-   * generated values. Returns the inserted rows as the database holds them, in source order.
-   * Throws `RowInsertError` when the database refuses a copy.
+   * generated values. Rows are independent: one outcome per source row, in order, where a copy
+   * the database refuses does not stop or undo the others.
    */
-  duplicateRows(conn: Connection, ref: TableRef, rows: RowValues[]): Promise<CellRecord[]>
+  duplicateRows(conn: Connection, ref: TableRef, rows: RowValues[]): Promise<DuplicateOutcome[]>
   deleteRows(conn: Connection, ref: TableRef, keys: RowValues[]): Promise<void>
   dispose(connectionId: string): Promise<void>
 }

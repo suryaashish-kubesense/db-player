@@ -15,12 +15,14 @@ import { isNumericType } from '~/lib/numeric'
 import { color, duration, ease, font, fontSize, media } from '../tokens.stylex'
 import { PendingPane } from './PendingPane'
 import { Checkbox } from './ui/Checkbox'
-import { ArrowDown, ArrowUp, Key } from './ui/icons'
+import { ArrowDown, ArrowUp, Check, Close, Key } from './ui/icons'
+import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 
 const ROW_HEIGHT = 28
 const HEAD_HEIGHT = 36
 const SELECT_WIDTH = 36
+const DRAFT_SELECT_WIDTH = 64
 const MIN_WIDTH = 72
 const MAX_WIDTH = 360
 const SAMPLE_ROWS = 50
@@ -129,6 +131,12 @@ const styles = stylex.create({
     },
   }),
   rowSelected: { backgroundColor: color.selection },
+  rowDraft: {
+    backgroundColor: `color-mix(in srgb, ${color.primary} ${color.tintRest}, transparent)`,
+    boxShadow: `inset 2px 0 0 ${color.primary}`,
+    outline: { default: 'none', ':focus-visible': `1px solid ${color.borderStrong}` },
+    outlineOffset: -1,
+  },
   rowFlash: {
     '::before': {
       content: '""',
@@ -158,13 +166,31 @@ const styles = stylex.create({
   },
   numeric: { justifyContent: 'flex-end' },
   selectCell: { justifyContent: 'center', paddingInline: 0 },
+  draftActions: { justifyContent: 'center', gap: 2, paddingInline: 0 },
+  conflict: {
+    color: color.danger,
+    backgroundColor: `color-mix(in srgb, ${color.danger} ${color.tintActive}, transparent)`,
+    boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color.danger} 45%, transparent)`,
+  },
   editable: { cursor: 'cell' },
   null: { color: color.muted, fontStyle: 'italic' },
   editing: { padding: 0, overflow: 'visible' },
   empty: { padding: 24, color: color.muted, fontSize: fontSize.xs },
 })
 
-export type GridColumn = { name: string; type: string; nullable?: boolean; isKey?: boolean }
+export type GridColumn = {
+  name: string
+  type: string
+  nullable?: boolean
+  isKey?: boolean
+  /** Filled in by the database (auto-increment, computed), so an unsaved row shows it as "auto". */
+  generated?: boolean
+}
+
+/** A row that exists only here, not yet saved. `conflicts` are the column indexes the database refused. */
+export type GridDraft = { error: string; conflicts: ReadonlySet<number> }
+
+type CellEdit = { column: GridColumn; value: string | null }
 
 type Props = {
   columns: GridColumn[]
@@ -179,7 +205,16 @@ type Props = {
   onSelectedChange?: (selected: Set<number>) => void
   /** Rows to flash briefly, such as ones that were just inserted. */
   highlighted?: ReadonlySet<number>
+  /** Unsaved rows by index. Their edits go to `onCommit` without being persisted. */
+  drafts?: ReadonlyMap<number, GridDraft>
+  /** Saves an unsaved row, with the cell edit that was just made if any. */
+  onSaveDraft?: (rowIndex: number, edit?: CellEdit) => void
+  onDiscardDraft?: (rowIndex: number) => void
 }
+
+const NO_DRAFTS: ReadonlyMap<number, GridDraft> = new Map()
+
+const focusOnMount = (el: HTMLElement | null) => el?.focus()
 
 const features = tableFeatures({ columnSizingFeature, columnResizingFeature })
 const helper = createColumnHelper<typeof features, Cell[]>()
@@ -215,11 +250,15 @@ function Grid({
   selected,
   onSelectedChange,
   highlighted,
+  drafts = NO_DRAFTS,
+  onSaveDraft,
+  onDiscardDraft,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState<{ row: number; col: number; original: string } | null>(
     null,
   )
+  const editRef = useRef(editing)
   const [draft, setDraft] = useState('')
   const [measured, setMeasured] = useState<number[] | null>(null)
   if (measured === null && rows.length > 0) setMeasured(measure(columns, rows))
@@ -252,25 +291,53 @@ function Grid({
     overscan: 12,
   })
 
-  useHotkey('Escape', () => setEditing(null), { enabled: editing !== null })
+  const focusRow = (index: number) =>
+    scrollRef.current?.querySelector<HTMLElement>(`[data-row="${index}"]`)?.focus()
 
-  const selectable = selected !== undefined && onSelectedChange !== undefined
-  const columnWidths = headers.map((h) => h.getSize())
-  const template = `${selectable ? `${SELECT_WIDTH}px ` : ''}${columnWidths.map((w) => `${w}px`).join(' ')}`
-  const width = (selectable ? SELECT_WIDTH : 0) + columnWidths.reduce((a, b) => a + b, 0)
-
-  const commit = async () => {
-    if (!editing || !onCommit) return
-    const column = columns[editing.col]
-    if (!column) return
-    const { row, original } = editing
+  const endEdit = () => {
+    editRef.current = null
     setEditing(null)
-    if (draft === original) return
-    const value = draft === '' && column.nullable ? null : draft
-    await onCommit(row, column, value)
   }
 
-  const allSelected = rows.length > 0 && selected?.size === rows.length
+  useHotkey(
+    'Escape',
+    () => {
+      const row = editRef.current?.row
+      endEdit()
+      if (row !== undefined && drafts.has(row)) focusRow(row)
+    },
+    { enabled: editing !== null },
+  )
+
+  const selectable = selected !== undefined && onSelectedChange !== undefined
+  const selectWidth = drafts.size > 0 ? DRAFT_SELECT_WIDTH : SELECT_WIDTH
+  const columnWidths = headers.map((h) => h.getSize())
+  const template = `${selectable ? `${selectWidth}px ` : ''}${columnWidths.map((w) => `${w}px`).join(' ')}`
+  const width = (selectable ? selectWidth : 0) + columnWidths.reduce((a, b) => a + b, 0)
+  const firstDraft = Math.min(...drafts.keys())
+
+  /** `save` is Enter: on an unsaved row it saves the row, on a saved one the edit is the save. */
+  const commit = async (save: boolean) => {
+    const current = editRef.current
+    if (!current || !onCommit) return
+    const column = columns[current.col]
+    if (!column) return
+    const { row, original } = current
+    const unsaved = drafts.has(row)
+    endEdit()
+    const changed = draft !== original
+    const value = draft === '' && column.nullable ? null : draft
+    if (unsaved && save) {
+      onSaveDraft?.(row, changed ? { column, value } : undefined)
+      return
+    }
+    if (changed) await onCommit(row, column, value)
+    if (unsaved) focusRow(row)
+  }
+
+  const selectableRows = rows.length - drafts.size
+  const pickable = selected ? [...selected].filter((i) => !drafts.has(i)).length : 0
+  const allSelected = selectableRows > 0 && pickable === selectableRows
 
   return (
     <div ref={scrollRef} {...stylex.props(styles.scroller)}>
@@ -281,7 +348,9 @@ function Grid({
               ariaLabel="Select all rows"
               checked={allSelected}
               onCheckedChange={(on) =>
-                onSelectedChange(on ? new Set(rows.map((_, i) => i)) : new Set())
+                onSelectedChange(
+                  on ? new Set(rows.flatMap((_, i) => (drafts.has(i) ? [] : [i]))) : new Set(),
+                )
               }
             />
           </div>
@@ -357,18 +426,60 @@ function Grid({
           const row = tableRows[item.index]
           if (!row) return null
           const isSelected = selected?.has(item.index) ?? false
+          const unsaved = drafts.get(item.index)
           return (
             <div
               key={row.id}
               role="row"
               data-row={item.index}
+              data-draft={unsaved ? '' : undefined}
+              tabIndex={unsaved ? 0 : undefined}
+              ref={item.index === firstDraft ? focusOnMount : undefined}
               {...stylex.props(
                 styles.row(template, width, item.start),
                 isSelected && styles.rowSelected,
+                unsaved && styles.rowDraft,
                 highlighted?.has(item.index) && styles.rowFlash,
               )}
+              onKeyDown={
+                unsaved
+                  ? (e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        onSaveDraft?.(item.index)
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault()
+                        onDiscardDraft?.(item.index)
+                      }
+                    }
+                  : undefined
+              }
             >
-              {selectable ? (
+              {selectable && unsaved ? (
+                <div {...stylex.props(styles.cell, styles.draftActions)}>
+                  <Button
+                    icon
+                    small
+                    variant="ghost"
+                    aria-label="Save row"
+                    title="Save row (Enter)"
+                    onClick={() => onSaveDraft?.(item.index)}
+                  >
+                    <Check />
+                  </Button>
+                  <Button
+                    icon
+                    small
+                    variant="ghost"
+                    aria-label="Discard row"
+                    title="Discard row (Escape)"
+                    onClick={() => onDiscardDraft?.(item.index)}
+                  >
+                    <Close />
+                  </Button>
+                </div>
+              ) : selectable ? (
                 <div {...stylex.props(styles.cell, styles.selectCell)}>
                   <Checkbox
                     ariaLabel={`Select row ${item.index + 1}`}
@@ -386,23 +497,29 @@ function Grid({
                 const value = cell.getValue()
                 const column = columns[colIndex]
                 const isEditing = editing?.row === item.index && editing.col === colIndex
+                const auto = unsaved && column?.generated
+                const conflict = unsaved?.conflicts.has(colIndex)
                 return (
                   <div
                     key={cell.id}
                     role="gridcell"
+                    data-conflict={conflict ? '' : undefined}
                     {...stylex.props(
                       styles.cell,
                       column && isNumeric(column) && styles.numeric,
                       onCommit && styles.editable,
-                      value === null && styles.null,
+                      (value === null || auto) && styles.null,
+                      conflict && styles.conflict,
                       isEditing && styles.editing,
                     )}
-                    title={formatCell(value)}
+                    title={conflict && unsaved ? unsaved.error : formatCell(value)}
                     onDoubleClick={() => {
-                      if (!onCommit) return
+                      if (!onCommit || auto) return
                       const text = value === null || value === undefined ? '' : formatCell(value)
+                      const next = { row: item.index, col: colIndex, original: text }
                       setDraft(text)
-                      setEditing({ row: item.index, col: colIndex, original: text })
+                      editRef.current = next
+                      setEditing(next)
                     }}
                   >
                     {isEditing ? (
@@ -412,14 +529,19 @@ function Grid({
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
                         onFocus={(e) => e.currentTarget.select()}
-                        onBlur={() => setEditing(null)}
+                        onBlur={() => {
+                          if (unsaved) void commit(false)
+                          else endEdit()
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault()
-                            void commit()
+                            void commit(true)
                           }
                         }}
                       />
+                    ) : auto ? (
+                      'auto'
                     ) : (
                       formatCell(value)
                     )}

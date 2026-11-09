@@ -4,6 +4,7 @@ import type {
   CellRecord,
   Column,
   Connection,
+  DuplicateOutcome,
   QueryResult,
   RowValues,
   TableInfo,
@@ -280,9 +281,22 @@ export const clickhouseDriver: SqlDriver = {
     await client.insert({ table: qualified(ref), values: [values], format: 'JSONEachRow' })
   },
 
-  async duplicateRows(conn, ref, rows): Promise<CellRecord[]> {
-    await getClient(conn).insert({ table: qualified(ref), values: rows, format: 'JSONEachRow' })
-    return rows as CellRecord[]
+  async duplicateRows(conn, ref, rows): Promise<DuplicateOutcome[]> {
+    const client = getClient(conn)
+    const outcomes: DuplicateOutcome[] = []
+    for (const row of rows) {
+      try {
+        await client.insert({ table: qualified(ref), values: [row], format: 'JSONEachRow' })
+        outcomes.push({ ok: true, row: row as CellRecord })
+      } catch (error) {
+        outcomes.push({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          conflicts: [],
+        })
+      }
+    }
+    return outcomes
   },
 
   async deleteRows(conn, ref, keys) {

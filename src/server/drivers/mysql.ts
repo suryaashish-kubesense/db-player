@@ -8,21 +8,15 @@ import mysql, {
 import mysqlCore, { type Connection as CoreConnection } from 'mysql2'
 import type {
   Cell,
-  CellRecord,
   Column,
   Connection,
+  DuplicateOutcome,
   QueryResult,
   RowValues,
   TableInfo,
   TableSchema,
 } from '~/lib/types'
-import {
-  RowInsertError,
-  SQL_SCHEMA_ROW_CAP,
-  fingerprint,
-  groupColumns,
-  normalizeCell,
-} from './shared'
+import { SQL_SCHEMA_ROW_CAP, fingerprint, groupColumns, normalizeCell } from './shared'
 import type { SqlDriver, TableRef } from './types'
 
 const pools = new Map<string, { key: string; pool: Pool }>()
@@ -95,6 +89,25 @@ function bindable(value: unknown, type: string): unknown {
   if (typeof value === 'string' && /blob|binary/i.test(type) && /^0x[0-9a-f]*$/i.test(value))
     return Buffer.from(value.slice(2), 'hex')
   return value
+}
+
+const DUPLICATE_ENTRY = 1062
+const KEY_NAME = /\sfor key '(.+)'$/s
+
+/** The columns of the unique key a refused insert hit, or none when MySQL does not name it. */
+async function conflictColumns(pool: Pool, ref: TableRef, error: unknown): Promise<string[]> {
+  if ((error as { errno?: number }).errno !== DUPLICATE_ENTRY) return []
+  const named = KEY_NAME.exec(error instanceof Error ? error.message : '')?.[1]
+  if (!named) return []
+  const index = named.startsWith(`${ref.table}.`) ? named.slice(ref.table.length + 1) : named
+  const rows = await rowsOf(
+    pool,
+    `SELECT column_name AS name FROM information_schema.statistics
+      WHERE table_schema = ? AND table_name = ? AND index_name = ?
+      ORDER BY seq_in_index`,
+    [ref.database, ref.table, index],
+  )
+  return rows.flatMap((r) => (r.name === null || r.name === undefined ? [] : [String(r.name)]))
 }
 
 async function inTransaction<T>(pool: Pool, fn: (c: PoolConnection) => Promise<T>): Promise<T> {
@@ -307,7 +320,8 @@ export const mysqlDriver: SqlDriver = {
     )
   },
 
-  async duplicateRows(conn, ref, rows): Promise<CellRecord[]> {
+  async duplicateRows(conn, ref, rows): Promise<DuplicateOutcome[]> {
+    const pool = getPool(conn)
     const { columns, keyColumns } = await mysqlDriver.describeTable(conn, ref)
     const types = new Map(columns.map((c) => [c.name, c.type]))
     const autoKey = columns.find((c) => c.autoIncrement)?.name
@@ -318,34 +332,40 @@ export const mysqlDriver: SqlDriver = {
       copied.length === 0
         ? `INSERT INTO ${qualified(ref)} () VALUES ()`
         : `INSERT INTO ${qualified(ref)} (${copied.map(quote).join(', ')}) VALUES (${copied.map(() => '?').join(', ')})`
-    return inTransaction(getPool(conn), async (c) => {
-      const inserted: CellRecord[] = []
-      for (const [index, row] of rows.entries()) {
-        let header: ResultSetHeader
-        try {
-          ;[header] = await c.query<ResultSetHeader>(
-            sql,
-            copied.map((name) => bindable(row[name], types.get(name) ?? '')),
-          )
-        } catch (error) {
-          throw new RowInsertError(index, error instanceof Error ? error.message : String(error))
-        }
-        const key = Object.fromEntries(
-          keyColumns.map((k) => [k, k === autoKey ? header.insertId : row[k]]),
+    const outcomes: DuplicateOutcome[] = []
+    for (const row of rows) {
+      let header: ResultSetHeader
+      try {
+        ;[header] = await pool.query<ResultSetHeader>(
+          sql,
+          copied.map((name) => bindable(row[name], types.get(name) ?? '')),
         )
-        const w = whereKey(key)
-        const [found] = await c.query<RowDataPacket[]>(
-          `SELECT * FROM ${qualified(ref)} WHERE ${w.sql} LIMIT 1`,
-          w.params,
-        )
-        const stored = found[0]
-        if (!stored) throw new Error('The copy was inserted but could not be read back.')
-        inserted.push(
-          Object.fromEntries(Object.entries(stored).map(([name, v]) => [name, normalizeCell(v)])),
-        )
+      } catch (error) {
+        outcomes.push({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          conflicts: await conflictColumns(pool, ref, error).catch(() => []),
+        })
+        continue
       }
-      return inserted
-    })
+      const key = Object.fromEntries(
+        keyColumns.map((k) => [k, k === autoKey ? header.insertId : row[k]]),
+      )
+      const w = whereKey(key)
+      const [found] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM ${qualified(ref)} WHERE ${w.sql} LIMIT 1`,
+        w.params,
+      )
+      const stored = found[0]
+      if (!stored) throw new Error('The copy was inserted but could not be read back.')
+      outcomes.push({
+        ok: true,
+        row: Object.fromEntries(
+          Object.entries(stored).map(([name, v]) => [name, normalizeCell(v)]),
+        ),
+      })
+    }
+    return outcomes
   },
 
   async deleteRows(conn, ref, keys) {
