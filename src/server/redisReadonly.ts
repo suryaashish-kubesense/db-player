@@ -2,7 +2,11 @@ import { word } from './redisCommand'
 
 export class RedisReadOnlyViolation extends Error {}
 
-/** Every size limit the allowlist enforces. No allowed command may return more than these. */
+/**
+ * Every size limit the allowlist enforces. No allowed command returns more than `maxItems` items.
+ * `maxBytes` bounds a whole string or JSON value (GET, HGET, GETRANGE, MGET/HMGET, JSON reads).
+ * Elements inside lists, sets, hashes, sorted sets and streams are counted, not measured.
+ */
 export const REDIS_LIMITS = {
   /** Items (array elements, keys, members, entries) in one reply. */
   maxItems: 1000,
