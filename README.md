@@ -75,10 +75,10 @@ Redis, and node, buffer a whole reply before the output cap can act, so the allo
 
 Over MCP a Redis value prints as it is, except that a value that is not UTF-8, or has a double quote or a control character, prints in redis-cli's quoted form, such as `"\xde\xad\xbe\xef"`. `parseRedisCommand` reads that form back, so a key copied from `SCAN` output works as an argument to `TYPE` or `GET`. nil prints as `(nil)`.
 
-An allowlist is a static list, and Redis modules and new commands change over time. For production, point the connection at an ACL user that cannot write. Plain `+@read -@write` is not enough, because db-player also needs `SELECT`, `INFO` and `CONFIG GET databases` to connect and list databases, and module commands such as `JSON.GET` are in no category:
+An allowlist is a static list, and Redis modules and new commands change over time. For production, point the connection at an ACL user that cannot write. Plain `+@read -@write` is not enough. db-player needs `SELECT`, `INFO` and `CONFIG GET databases` to connect and list databases, and module commands such as `JSON.GET` are in no category. `PFCOUNT` is in `@read` but can write (it caches the cardinality), so `-@write` does not block it and `-pfcount` does:
 
 ```
-ACL SETUSER db-player on >a-long-password ~* &* +@read +@connection +info +config|get +json.get -@write
+ACL SETUSER db-player on >a-long-password ~* &* +@read +@connection +info +config|get +json.get -@write -pfcount
 ```
 
 With that user, Redis itself answers `NOPERM` to any write, so a gap in the allowlist cannot become one. This rule set was run against the key browser and console (every value type and the command list) and refuses `SET`.
