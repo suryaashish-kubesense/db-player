@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { databasesQuery, schemaQuery, workspaceQuery } from '~/lib/queries'
+import { prefetchCatalog, schemaQuery, workspaceQuery } from '~/lib/queries'
 
 /** The tab itself renders in the workbench, so every open tab can stay mounted. */
 export const Route = createFileRoute('/t/$tabId')({
@@ -15,7 +15,7 @@ export const Route = createFileRoute('/t/$tabId')({
     if (!tab) return
     const { target } = tab
     await Promise.all([
-      context.queryClient.prefetchQuery(databasesQuery(target.connectionId)),
+      prefetchCatalog(context.queryClient, target.connectionId),
       target.kind === 'table'
         ? context.queryClient.prefetchQuery(
             schemaQuery(target.connectionId, target.database, target.table),

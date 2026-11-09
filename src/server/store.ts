@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { formatRedisDb, redisDbOf } from '~/lib/redis'
 import type {
   Connection,
   ConnectionInput,
@@ -257,18 +258,33 @@ type TabRow = {
   position: number
 }
 
-function toTab(r: TabRow): Tab {
-  const target: TabTarget =
-    r.kind === 'table'
-      ? {
-          kind: 'table',
-          connectionId: r.connection_id,
-          database: r.database ?? '',
-          table: r.table_name ?? '',
-        }
-      : { kind: 'sql', connectionId: r.connection_id, database: r.database, serial: r.serial ?? 1 }
-  return { id: r.id as TabId, target, sql: r.sql, position: r.position }
+function toTarget(r: TabRow): TabTarget {
+  switch (r.kind) {
+    case 'table':
+      return {
+        kind: 'table',
+        connectionId: r.connection_id,
+        database: r.database ?? '',
+        table: r.table_name ?? '',
+      }
+    case 'redis-keys':
+      return { kind: 'redis-keys', connectionId: r.connection_id, database: redisDbOf(r.database) }
+    default:
+      return {
+        kind: 'sql',
+        connectionId: r.connection_id,
+        database: r.database,
+        serial: r.serial ?? 1,
+      }
+  }
 }
+
+const toTab = (r: TabRow): Tab => ({
+  id: r.id as TabId,
+  target: toTarget(r),
+  sql: r.sql,
+  position: r.position,
+})
 
 function listTabs(): Tab[] {
   return (open().prepare('SELECT * FROM tabs ORDER BY position').all() as TabRow[]).map(toTab)
@@ -304,21 +320,30 @@ export function getWorkspace(): Workspace {
   return { tabs, activeTabId, revision: readRevision() }
 }
 
-const sameTable = (a: TabTarget, b: NewTabTarget) =>
-  a.kind === 'table' &&
-  b.kind === 'table' &&
-  a.connectionId === b.connectionId &&
-  a.database === b.database &&
-  a.table === b.table
+function sameTab(a: TabTarget, b: NewTabTarget): boolean {
+  if (a.kind === 'table')
+    return (
+      b.kind === 'table' &&
+      a.connectionId === b.connectionId &&
+      a.database === b.database &&
+      a.table === b.table
+    )
+  if (a.kind === 'redis-keys')
+    return b.kind === 'redis-keys' && a.connectionId === b.connectionId && a.database === b.database
+  return false
+}
 
-/** Table tabs are identified by their table, so opening one twice focuses it. SQL tabs are always new. */
+/**
+ * Table and Redis key-browser tabs are identified by what they show, so opening one twice focuses
+ * it. SQL tabs, which are also the Redis console, are always new.
+ */
 export function openTab(
   target: NewTabTarget,
   opts: { sql: string; after: TabId | null },
 ): { workspace: Workspace; tabId: TabId } {
   return inTransaction(() => {
     const tabs = listTabs()
-    const existing = tabs.find((t) => sameTable(t.target, target))
+    const existing = tabs.find((t) => sameTab(t.target, target))
     if (existing) {
       writeActive(existing.id)
       return { workspace: getWorkspace(), tabId: existing.id }
@@ -349,7 +374,7 @@ export function openTab(
         id,
         target.kind,
         target.connectionId,
-        target.database,
+        target.kind === 'redis-keys' ? formatRedisDb(target.database) : target.database,
         target.kind === 'table' ? target.table : null,
         serial,
         target.kind === 'sql' ? opts.sql : '',

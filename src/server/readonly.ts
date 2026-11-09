@@ -1,5 +1,5 @@
 import type { Connection, QueryResult } from '~/lib/types'
-import { drivers } from './drivers'
+import { sqlDriverFor } from './drivers'
 
 const ALLOWED_FIRST = new Set(['select', 'with', 'show', 'describe', 'desc', 'explain'])
 
@@ -109,5 +109,6 @@ export function runReadOnlyQuery(
   sql: string,
   opts: { database: string | null; limit: number },
 ): Promise<QueryResult> {
-  return drivers[conn.kind].query(conn, assertReadOnlySql(sql), { ...opts, readOnly: true })
+  const { driver } = sqlDriverFor(conn)
+  return driver.query(conn, assertReadOnlySql(sql), { ...opts, readOnly: true })
 }

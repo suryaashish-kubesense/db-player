@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react'
-import type { ConnectionSummary, Tab, TabOf, TabTarget } from '~/lib/types'
+import { redisDbLabel } from '~/lib/redis'
+import {
+  FAMILY_INFO,
+  familyInfo,
+  type ConnectionSummary,
+  type Tab,
+  type TabOf,
+  type TabTarget,
+} from '~/lib/types'
+import { RedisKeysView } from './redis/RedisKeysView'
 import { SqlEditor } from './SqlEditor'
 import { TableView } from './TableView'
-import { Table, Terminal, type IconProps } from './ui/icons'
+import { Database, Table, Terminal, type IconProps } from './ui/icons'
 
 export type TabContext = { connection: ConnectionSummary | undefined }
 
@@ -14,6 +23,10 @@ type TabKind<K extends TabTarget['kind']> = {
   duplicable: boolean
   render: (tab: TabOf<K>) => ReactNode
 }
+
+/** A deleted connection has no kind, so its tabs read as SQL ones. */
+const infoOf = (connection: ConnectionSummary | undefined) =>
+  connection ? familyInfo(connection.kind) : FAMILY_INFO.sql
 
 export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
   table: {
@@ -30,11 +43,23 @@ export const tabKinds: { [K in TabTarget['kind']]: TabKind<K> } = {
       />
     ),
   },
+  'redis-keys': {
+    icon: Database,
+    title: (tab) => redisDbLabel(tab.target.database),
+    detail: (tab, { connection }) =>
+      `${connection?.name ?? 'Deleted connection'} / ${redisDbLabel(tab.target.database)} keys`,
+    duplicable: false,
+    render: (tab) => (
+      <RedisKeysView connectionId={tab.target.connectionId} database={tab.target.database} />
+    ),
+  },
   sql: {
     icon: Terminal,
-    title: (tab) => `SQL ${tab.target.serial}`,
+    title: (tab, { connection }) => `${infoOf(connection).queryTab} ${tab.target.serial}`,
     detail: (tab, { connection }) =>
-      `${connection?.name ?? 'Deleted connection'} / ${tab.target.database ?? connection?.database ?? 'default database'}`,
+      `${connection?.name ?? 'Deleted connection'} / ${infoOf(connection).databaseName(
+        tab.target.database ?? connection?.database ?? null,
+      )}`,
     duplicable: true,
     render: (tab) => <SqlEditor tab={tab} />,
   },

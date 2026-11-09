@@ -1,7 +1,7 @@
 import type { Completion } from '@codemirror/autocomplete'
 import { MySQL, SQLDialect, sql } from '@codemirror/lang-sql'
 import type { SQLNamespace } from '@codemirror/lang-sql'
-import type { DbKind, SqlSchemaResult } from './types'
+import type { SqlKind, SqlSchemaResult } from './types'
 
 const words = (list: string) => list.split(/\s+/).filter(Boolean)
 
@@ -86,13 +86,13 @@ const clickhouse = SQLDialect.define({
   operatorChars: '*+-%<>!=&|^/',
 })
 
-export const dialects: Record<DbKind, SQLDialect> = {
+export const dialects: Record<SqlKind, SQLDialect> = {
   mysql: MySQL,
   clickhouse,
 }
 
 /** Keywords come out upper-case; built-ins and types keep their own case and get the function icon. */
-const keywordCompletions: Record<DbKind, (label: string, type: string) => Completion> = {
+const keywordCompletions: Record<SqlKind, (label: string, type: string) => Completion> = {
   mysql: (label, type) => ({ label, type: type === 'variable' ? 'function' : type }),
   clickhouse: (label, type) => ({
     label: CANONICAL.get(label.toLowerCase()) ?? label,
@@ -129,7 +129,7 @@ function namespace(data: SqlSchemaResult | undefined): SQLNamespace {
   return out
 }
 
-export function sqlLanguage(kind: DbKind, data: SqlSchemaResult | undefined) {
+export function sqlLanguage(kind: SqlKind, data: SqlSchemaResult | undefined) {
   return sql({
     dialect: dialects[kind],
     schema: namespace(data),

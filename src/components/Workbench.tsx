@@ -79,6 +79,7 @@ export function Workbench() {
           key={connection.id}
           connection={connection}
           activeTable={active?.target.kind === 'table' ? active.target : null}
+          activeRedisDb={active?.target.kind === 'redis-keys' ? active.target.database : null}
         />
       ) : null}
       <div {...stylex.props(styles.column)}>

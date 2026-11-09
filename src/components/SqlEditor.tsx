@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import * as stylex from '@stylexjs/stylex'
-import { useDebouncer } from '@tanstack/react-pacer'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { connectionsQuery, databasesQuery, sqlSchemaQuery } from '~/lib/queries'
-import type { ConnectionSummary, QueryResult, SqlSchemaResult, TabOf } from '~/lib/types'
+import {
+  isRedisKind,
+  type ConnectionSummary,
+  type QueryResult,
+  type SqlKind,
+  type SqlSchemaResult,
+  type TabOf,
+} from '~/lib/types'
+import { useDraftSaver } from '~/lib/useDraftSaver'
 import { useWorkspaceActions } from '~/lib/workspace'
 import { runQuery } from '~/server/fns'
 import { color, fontSize, radius, size, space } from '../tokens.stylex'
@@ -17,6 +24,7 @@ import { Select } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { Kbd } from './ui/Kbd'
 import { Num } from './ui/Num'
+import { RedisConsole } from './redis/RedisConsole'
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -103,17 +111,29 @@ function Summary({ result }: { result: QueryResult }) {
   )
 }
 
-const DRAFT_SAVE_MS = 500
 const NO_DATABASE = ''
 
 export function SqlEditor({ tab }: { tab: TabOf<'sql'> }) {
   const connection = useQuery(connectionsQuery()).data?.find(
     (c) => c.id === tab.target.connectionId,
   )
-  return connection ? <SqlTab tab={tab} connection={connection} /> : null
+  if (!connection) return null
+  return isRedisKind(connection.kind) ? (
+    <RedisConsole tab={tab} connection={connection} />
+  ) : (
+    <SqlTab tab={tab} connection={connection} kind={connection.kind} />
+  )
 }
 
-function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: ConnectionSummary }) {
+function SqlTab({
+  tab,
+  connection,
+  kind,
+}: {
+  tab: TabOf<'sql'>
+  connection: ConnectionSummary
+  kind: SqlKind
+}) {
   const connectionId = connection.id
   const { database } = tab.target
   const qc = useQueryClient()
@@ -129,20 +149,7 @@ function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: Connection
     ...new Set([...(current === NO_DATABASE ? [] : [current]), ...(databases.data ?? [])]),
   ].map((d) => ({ value: d, label: d }))
   if (current === NO_DATABASE) databaseOptions.unshift({ value: NO_DATABASE, label: 'No database' })
-  const saveDraft = useDebouncer((sql: string) => void actions.saveDraft(tab.id, sql), {
-    wait: DRAFT_SAVE_MS,
-    onUnmount: (debouncer) => debouncer.flush(),
-  })
-
-  useEffect(() => {
-    const flush = () => saveDraft.flush()
-    document.addEventListener('visibilitychange', flush)
-    window.addEventListener('pagehide', flush)
-    return () => {
-      document.removeEventListener('visibilitychange', flush)
-      window.removeEventListener('pagehide', flush)
-    }
-  }, [saveDraft])
+  const saveDraft = useDraftSaver(tab)
 
   const [status, setStatus] = useState<EditorStatus>({
     empty: tab.sql.length === 0,
@@ -206,10 +213,10 @@ function SqlTab({ tab, connection }: { tab: TabOf<'sql'>; connection: Connection
       <div {...stylex.props(styles.editor)}>
         <SqlCodeEditor
           ref={editor}
-          kind={connection.kind}
+          kind={kind}
           schema={completion}
           initialDoc={tab.sql}
-          onDocChange={saveDraft.maybeExecute}
+          onDocChange={saveDraft}
           onStatus={setStatus}
           onRun={execute}
         />

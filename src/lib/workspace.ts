@@ -9,6 +9,7 @@ import {
   updateTabDraft,
 } from '~/server/fns'
 import { workspaceQuery } from './queries'
+import type { RedisDb } from './redis'
 import type { NewTabTarget, Tab, TabId, TabOf, Workspace } from './types'
 
 const EMPTY: Workspace = { tabs: [], activeTabId: null, revision: 0 }
@@ -57,6 +58,8 @@ export function useWorkspaceActions() {
     activate: (tabId: TabId) => navigate({ to: '/t/$tabId', params: { tabId } }),
     openTable: (connectionId: string, database: string, table: string) =>
       open({ kind: 'table', connectionId, database, table }),
+    openRedisKeys: (connectionId: string, database: RedisDb) =>
+      open({ kind: 'redis-keys', connectionId, database }),
     openSql: (connectionId: string) => open({ kind: 'sql', connectionId, database: null }),
     duplicate: (tab: TabOf<'sql'>) =>
       open(
