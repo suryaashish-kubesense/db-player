@@ -1,3 +1,4 @@
+import { formatCell } from './format'
 import { isNumericType } from './numeric'
 import type { Cell, ForeignKey } from './types'
 
@@ -37,7 +38,7 @@ function literal(value: Cell, type: string): string | null {
 }
 
 const shorten = (value: Cell) => {
-  const text = String(value)
+  const text = formatCell(value)
   return text.length > SHORT_VALUE ? `${text.slice(0, 8)}…` : text
 }
 
