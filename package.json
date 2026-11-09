@@ -28,7 +28,8 @@
     "typecheck": "tsc --noEmit",
     "db:up": "bash dev/db-up.sh",
     "e2e": "node dev/e2e.mjs",
-    "npx-check": "node dev/npx-check.mjs"
+    "npx-check": "node dev/npx-check.mjs",
+    "update-check": "node dev/update-check.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
