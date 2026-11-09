@@ -11,20 +11,30 @@ import * as stylex from '@stylexjs/stylex'
 import { useRef, useState } from 'react'
 import { errorMessage } from '~/lib/format'
 import { rowsQuery, schemaQuery } from '~/lib/queries'
-import type { Cell, OrderBy } from '~/lib/types'
-import { deleteRows, insertRow, updateRow } from '~/server/fns'
+import {
+  NO_PINNED,
+  copyIds,
+  mergePinned,
+  patchPinned,
+  pin,
+  unpinKeys,
+  type Pinned,
+} from '~/lib/pinnedCopies'
+import type { Cell, CellRecord, OrderBy } from '~/lib/types'
+import { deleteRows, duplicateRows, insertRow, updateRow } from '~/server/fns'
 import { color, duration, ease, fontSize, size, space } from '../tokens.stylex'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DataGrid, type GridColumn } from './DataGrid'
 import { InsertRowDialog } from './InsertRowDialog'
 import { Button } from './ui/Button'
-import { ChevronLeft, ChevronRight, Key, Plus, Refresh, Trash } from './ui/icons'
+import { ChevronLeft, ChevronRight, Copy, Key, Plus, Refresh, Trash } from './ui/icons'
 import { Input } from './ui/Input'
 import { Tabs } from './ui/Tabs'
 import { Num } from './ui/Num'
 
 const PAGE_SIZE = 200
-const NO_SELECTION: ReadonlySet<number> = new Set()
+const NO_SELECTION: ReadonlySet<string> = new Set()
+const FLASH_MS = 1600
 
 const styles = stylex.create({
   wrap: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
@@ -129,11 +139,12 @@ export function TableView({ connectionId, database, table }: Props) {
   const [sort, setSort] = useState<OrderBy | undefined>()
   const [whereText, setWhereText] = useState('')
   const [where] = useDebouncedValue(whereText, { wait: 400 })
-  const [selection, setSelection] = useState<{
-    source: Cell[][] | undefined
-    rows: ReadonlySet<number>
-  }>({ source: undefined, rows: NO_SELECTION })
+  const [selection, setSelection] = useState(NO_SELECTION)
+  const [pinned, setPinned] = useState<Pinned>(NO_PINNED)
+  const [flash, setFlash] = useState(NO_SELECTION)
+  const flashTimer = useRef<number>(undefined)
   const [adding, setAdding] = useState(false)
+  const [retry, setRetry] = useState<{ values: Record<string, string>; error: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Record<string, Cell>[] | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const whereRef = useRef<HTMLInputElement>(null)
@@ -153,7 +164,13 @@ export function TableView({ connectionId, database, table }: Props) {
   const refreshRows = () =>
     qc.invalidateQueries({ queryKey: ['rows', connectionId, database, table] })
 
+  const resetView = () => {
+    setSelection(NO_SELECTION)
+    setPinned(NO_PINNED)
+  }
+
   const update = useMutation({ mutationFn: updateRow, onSuccess: refreshRows })
+  const duplicate = useMutation({ mutationFn: duplicateRows, onSuccess: refreshRows })
   const insert = useMutation({ mutationFn: insertRow, onSuccess: refreshRows })
   const remove = useMutation({ mutationFn: deleteRows, onSuccess: refreshRows })
 
@@ -168,35 +185,89 @@ export function TableView({ connectionId, database, table }: Props) {
       isKey: meta?.isPrimaryKey,
     }
   })
-  const resultRows = rows.data?.result.rows
-  const data = resultRows ?? []
-  const selected = selection.source === resultRows ? selection.rows : NO_SELECTION
-  const setSelected = (next: ReadonlySet<number>) =>
-    setSelection({ source: resultRows, rows: next })
-  const total = rows.data?.total ?? 0
   const editable = schema.editBlockedReason === null
 
   const keyOf = (row: Cell[]): Record<string, Cell> =>
     Object.fromEntries(
       schema.keyColumns.map((k) => [k, row[columns.findIndex((c) => c.name === k)] ?? null]),
     )
+  const rowKey = (row: Cell[]) => JSON.stringify(Object.values(keyOf(row)))
+
+  const display = mergePinned(rows.data?.result.rows ?? [], pinned, rowKey)
+  const data = display.map((r) => r.cells)
+  const indexesOf = (ids: ReadonlySet<string>) =>
+    new Set(display.flatMap((r, i) => (ids.has(r.id) ? [i] : [])))
+  const selected = indexesOf(selection)
+  const setSelected = (next: ReadonlySet<number>) =>
+    setSelection(new Set([...next].flatMap((i) => display[i]?.id ?? [])))
+  const total = rows.data?.total ?? 0
 
   const onCommit = async (rowIndex: number, column: GridColumn, value: string | null) => {
-    const row = data[rowIndex]
+    const row = display[rowIndex]
     if (!row) return
     setActionError(null)
     try {
       await update.mutateAsync({
-        data: { ...params, key: keyOf(row), changes: { [column.name]: value } },
+        data: { ...params, key: keyOf(row.cells), changes: { [column.name]: value } },
       })
     } catch (error) {
       setActionError(errorMessage(error))
+      return
     }
+    const col = columns.findIndex((c) => c.name === column.name)
+    setPinned((p) => (column.isKey ? NO_PINNED : patchPinned(p, rowKey(row.cells), col, value)))
+  }
+
+  const rowRecord = (cells: Cell[]): CellRecord =>
+    Object.fromEntries(columns.map((c, i) => [c.name, cells[i] ?? null]))
+
+  const onDuplicate = async () => {
+    const sources = [...selected].sort((a, b) => a - b).flatMap((i) => display[i] ?? [])
+    setActionError(null)
+    let result
+    try {
+      result = await duplicate.mutateAsync({
+        data: { ...params, rows: sources.map((r) => rowRecord(r.cells)) },
+      })
+    } catch (error) {
+      setActionError(errorMessage(error))
+      return
+    }
+    if (!result.ok) {
+      const failed = sources[result.index]
+      const generated = new Set(schema.columns.filter((c) => c.generated).map((c) => c.name))
+      setRetry({
+        error: result.error,
+        values: Object.fromEntries(
+          columns.flatMap((c, i) => {
+            const v = failed?.cells[i]
+            return generated.has(c.name) || v === null || v === undefined
+              ? []
+              : [[c.name, typeof v === 'object' ? JSON.stringify(v) : String(v)]]
+          }),
+        ),
+      })
+      return
+    }
+    let next = pinned
+    const ids: string[] = []
+    sources.forEach((source, i) => {
+      const cells = columns.map((c) => result.rows[i]?.[c.name] ?? null)
+      const added = [{ key: rowKey(cells), cells }]
+      const sourceKey = rowKey(source.cells)
+      ids.push(...copyIds(next, sourceKey, added))
+      next = pin(next, sourceKey, added)
+    })
+    setPinned(next)
+    setSelection(new Set(ids))
+    setFlash(new Set(ids))
+    window.clearTimeout(flashTimer.current)
+    flashTimer.current = window.setTimeout(() => setFlash(NO_SELECTION), FLASH_MS)
   }
 
   const toggleSort = (column: string) => {
     setPage(0)
-    setSelected(NO_SELECTION)
+    resetView()
     setSort((s) =>
       s?.column !== column
         ? { column, direction: 'asc' }
@@ -207,7 +278,7 @@ export function TableView({ connectionId, database, table }: Props) {
   }
 
   const from = total === 0 ? 0 : page * PAGE_SIZE + 1
-  const to = page * PAGE_SIZE + data.length
+  const to = from === 0 ? 0 : from - 1 + data.length
 
   const grid = (
     <div {...stylex.props(styles.wrap)}>
@@ -222,14 +293,30 @@ export function TableView({ connectionId, database, table }: Props) {
             onChange={(e) => {
               setWhereText(e.target.value)
               setPage(0)
-              setSelected(NO_SELECTION)
+              resetView()
             }}
           />
         </div>
-        <Button icon variant="ghost" aria-label="Refresh rows" onClick={() => void refreshRows()}>
+        <Button
+          icon
+          variant="ghost"
+          aria-label="Refresh rows"
+          onClick={() => {
+            setPinned(NO_PINNED)
+            void refreshRows()
+          }}
+        >
           <Refresh />
         </Button>
         <div {...stylex.props(styles.spacer)} />
+        {selected.size > 0 ? (
+          <Button disabled={duplicate.isPending} onClick={() => void onDuplicate()}>
+            <Copy />
+            <span>
+              Duplicate <Num>{selected.size}</Num> {selected.size === 1 ? 'row' : 'rows'}
+            </span>
+          </Button>
+        ) : null}
         {selected.size > 0 ? (
           <Button
             variant="danger"
@@ -258,7 +345,7 @@ export function TableView({ connectionId, database, table }: Props) {
               disabled={page === 0}
               onClick={() => {
                 setPage(page - 1)
-                setSelected(NO_SELECTION)
+                resetView()
               }}
             >
               <ChevronLeft />
@@ -269,7 +356,7 @@ export function TableView({ connectionId, database, table }: Props) {
               disabled={to >= total}
               onClick={() => {
                 setPage(page + 1)
-                setSelected(NO_SELECTION)
+                resetView()
               }}
             >
               <ChevronRight />
@@ -300,6 +387,7 @@ export function TableView({ connectionId, database, table }: Props) {
           onCommit={editable ? onCommit : undefined}
           selected={editable ? selected : undefined}
           onSelectedChange={editable ? setSelected : undefined}
+          highlighted={indexesOf(flash)}
         />
       </div>
     </div>
@@ -361,6 +449,17 @@ export function TableView({ connectionId, database, table }: Props) {
           }}
         />
       ) : null}
+      {retry ? (
+        <InsertRowDialog
+          columns={schema.columns}
+          initialValues={retry.values}
+          initialError={retry.error}
+          onClose={() => setRetry(null)}
+          onInsert={async (values) => {
+            await insert.mutateAsync({ data: { ...params, values } })
+          }}
+        />
+      ) : null}
       {pendingDelete ? (
         <ConfirmDialog
           title="Delete rows"
@@ -378,6 +477,9 @@ export function TableView({ connectionId, database, table }: Props) {
             setActionError(null)
             try {
               await remove.mutateAsync({ data: { ...params, keys: pendingDelete } })
+              const gone = new Set(pendingDelete.map((k) => JSON.stringify(Object.values(k))))
+              setPinned((p) => unpinKeys(p, gone))
+              setSelection(NO_SELECTION)
             } catch (error) {
               setActionError(errorMessage(error))
             }
