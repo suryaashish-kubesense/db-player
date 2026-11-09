@@ -16,15 +16,20 @@ const styles = stylex.create({
 
 export function InsertRowDialog({
   columns,
+  initialValues,
+  initialError,
   onInsert,
   onClose,
 }: {
   columns: Column[]
+  /** Starting text per column, for a row that is being retried or copied. */
+  initialValues?: Record<string, string>
+  initialError?: string
   onInsert: (values: RowValues) => Promise<void>
   onClose: () => void
 }) {
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [error, setError] = useState<string | null>(null)
+  const [values, setValues] = useState<Record<string, string>>(initialValues ?? {})
+  const [error, setError] = useState<string | null>(initialError ?? null)
   const [submitting, setSubmitting] = useState(false)
 
   const submit = async () => {
